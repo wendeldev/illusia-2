@@ -332,6 +332,10 @@ export class World {
   private particles: Particle[] = [];
   /** congela o mundo por instantes no impacto (sensação de peso) */
   private hitStop = 0;
+  /** combo de acertos (some depois de 1,8 s sem acertar) */
+  private combo = 0;
+  private comboT = 0;
+  private comboPop = 0;
   private shakeT = 0;
   private shakeDur = 1;
   private shakeMag = 0;
@@ -440,6 +444,32 @@ export class World {
     }
   }
 
+  /** Faíscas rápidas saindo na direção do golpe (riscos de luz). */
+  private sparks(x: number, y: number, z: number, count: number, dir: number, color: string): void {
+    for (let i = 0; i < count; i++) {
+      const a = (Math.random() - 0.5) * 1.6;
+      const sp = 260 + Math.random() * 260;
+      const life = 0.12 + Math.random() * 0.16;
+      this.particles.push({ x, y, z, vx: dir * Math.cos(a) * sp, vy: Math.sin(a) * sp * 0.2, vz: Math.sin(a) * sp * 0.6 + 40,
+        life, maxLife: life, size: 1.6 + Math.random() * 1.4, color: Math.random() < 0.3 ? '#ffffff' : color, gravity: 120 });
+    }
+  }
+
+  /** Sangue (feras e voadores), gosma (lodos), esporos (cogumelos) ou estilhaços com faíscas (golens). */
+  private gore(e: Enemy, x: number, z: number, dir: number, count: number): void {
+    const s = e.def.shape;
+    const cols = s === 'beast' || s === 'flyer' ? ['#c81e2a', '#8a0f18', '#e0303a']
+      : s === 'golem' ? [e.def.color, '#ffb040', '#ffe08a']
+      : [e.def.color, '#ffffff'];
+    for (let i = 0; i < count; i++) {
+      const a = (Math.random() - 0.5) * 2.2;
+      const sp = 90 + Math.random() * 180;
+      const life = 0.35 + Math.random() * 0.35;
+      this.particles.push({ x, y: e.y, z, vx: dir * Math.cos(a) * sp, vy: (Math.random() - 0.5) * 40, vz: 60 + Math.random() * 200,
+        life, maxLife: life, size: 2 + Math.random() * 2.2, color: cols[i % cols.length], gravity: s === 'mushroom' ? 60 : 620 });
+    }
+  }
+
   private floatText(x: number, y: number, str: string, color: string, size = 13, life = 0.7): void {
     this.texts.push({ x: x + (Math.random() - 0.5) * 10, y, text: str, color, life, maxLife: life, size });
   }
@@ -508,6 +538,8 @@ export class World {
     this.updateSpells(dt);
 
     for (const t of this.texts) { t.life -= dt; t.y -= 28 * dt; }
+    this.comboT = Math.max(0, this.comboT - dt);
+    this.comboPop = Math.max(0, this.comboPop - dt * 5);
     this.texts = this.texts.filter((t) => t.life > 0);
     for (const pt of this.particles) {
       pt.life -= dt;
@@ -977,10 +1009,22 @@ export class World {
     // golpe interrompe o preparo de inimigos comuns (não de chefes)
     if (!e.def.boss && (e.state === 'windup' || e.state === 'ability')) { e.state = 'recover'; e.timer = 0.4; }
     const bodyZ = e.def.shape === 'flyer' ? e.radius * 2.6 : e.radius * 1.2;
-    this.floatText(e.x, e.y - e.radius * 2.6, crit ? `${dmg}!` : `${dmg}`, crit ? '#ffd36b' : '#fff', crit ? 19 : heavy ? 16 : 13);
-    this.burst(e.x - Math.sign(knock) * e.radius * 0.4, e.y, bodyZ, crit ? 12 : 6, crit ? '#ffd36b' : '#ffffff', crit ? 240 : 170, 2.2);
-    if (crit) { this.sound('crit'); this.shake(3, 0.12); this.freeze(0.07); }
-    else this.sound('hit');
+    // números: crítico grande e dourado, com "CRÍTICO!" em cima
+    this.floatText(e.x, e.y - e.radius * 2.6, `${dmg}`, crit ? '#ffd36b' : heavy ? '#ffe9c0' : '#fff', crit ? 30 : heavy ? 19 : 15, crit ? 1.0 : 0.75);
+    if (crit) this.floatText(e.x, e.y - e.radius * 2.6 - 22, 'CRÍTICO!', '#ff7a3a', 12, 1.0);
+    // faíscas do golpe + sangue/estilhaços conforme o tipo de inimigo
+    const hx = e.x - Math.sign(knock) * e.radius * 0.4;
+    this.sparks(hx, e.y, bodyZ, crit ? 18 : heavy ? 12 : 7, Math.sign(knock) || 1, crit ? '#fff2a0' : '#ffffff');
+    this.gore(e, hx, bodyZ, Math.sign(knock) || 1, crit ? 16 : heavy ? 10 : 6);
+    if (crit || heavy) this.effects.push({ kind: 'ring', x: e.x, y: e.y, dir: 1, radius: e.radius * (crit ? 2.4 : 1.6), color: crit ? '#ffd36b' : '#ffffff', life: 0.25, maxLife: 0.25 });
+    // tremor e congelada curta: mais forte no crítico e nos golpes pesados
+    if (crit) { this.sound('crit'); this.shake(8, 0.22); this.freeze(0.1); this.hooks.vibrate(40); }
+    else if (heavy) { this.sound('hit'); this.shake(4.5, 0.14); this.freeze(0.06); }
+    else { this.sound('hit'); this.shake(2, 0.07); this.freeze(0.03); }
+    // contador de combo
+    this.combo = this.comboT > 0 ? this.combo + 1 : 1;
+    this.comboT = 1.8;
+    this.comboPop = 1;
     if (e.hp <= 0) this.killEnemy(e);
   }
 
@@ -1270,7 +1314,7 @@ export class World {
       let ok = false;
       switch (a.kind) {
         case 'slam': ok = adx < a.radius * 0.8 && Math.abs(dy) < 50; break;
-        case 'charge': ok = adx > 110 && adx < 460; break;
+        case 'charge': ok = adx > (e.def.boss ? 110 : 40) && adx < 460 && Math.abs(dy) < 60; break;
         case 'shoot': ok = adx > 70 && adx < a.range; break;
         case 'summon': ok = this.enemies.filter((o) => !o.dead && !o.def.boss).length < 5; break;
       }
@@ -1426,10 +1470,11 @@ export class World {
     p.vx = dir * (heavy ? 260 : 150);
     if (p.onGround) { p.vy = heavy ? -260 : -160; p.onGround = false; }
     this.floatText(p.x, p.y - 44, `-${dmg}`, '#ff6b6b', 15, 0.8);
-    this.burst(p.x, p.y, 18, 8, '#ff6b6b', 160, 2.5);
+    this.burst(p.x, p.y, 18, 10, '#e0303a', 180, 2.6, 520);
+    this.sparks(p.x, p.y, 18, 6, -dir || -1, '#ffffff');
     this.sound('hurt');
     this.hooks.vibrate(heavy ? 90 : 40);
-    this.shake(heavy ? 9 : 5, 0.22);
+    this.shake(heavy ? 11 : 6, 0.24);
     this.freeze(0.06);
     this.hurtFlash = 0.35;
     if (p.hp <= 0) {
@@ -1719,7 +1764,8 @@ export class World {
     }
     for (const t of this.texts) {
       const age = t.maxLife - t.life;
-      const pop = age < 0.1 ? 1 + (1 - age / 0.1) * 0.6 : 1; // número "salta" ao aparecer
+      const big = t.size >= 24;
+      const pop = age < 0.12 ? 1 + (1 - age / 0.12) * (big ? 1.1 : 0.6) : 1; // número "salta" ao aparecer
       ctx.globalAlpha = Math.min(1, t.life * 2.5);
       text(ctx, t.text, t.x, t.y, { size: Math.round(t.size * pop), align: 'center', color: t.color });
       ctx.globalAlpha = 1;
@@ -1727,6 +1773,26 @@ export class World {
     ctx.restore();
     ctx.restore();
 
+    // contador de combo (lado direito da tela)
+    if (this.combo >= 3 && this.comboT > 0) {
+      const a = Math.min(1, this.comboT * 2);
+      const sc = 1 + this.comboPop * 0.5;
+      const cx = VIEW_W - 70, cy = VIEW_H * 0.36;
+      const col = this.combo >= 30 ? '#ff5fd0' : this.combo >= 15 ? '#ff7a3a' : this.combo >= 8 ? '#ffd36b' : '#ffffff';
+      ctx.save();
+      ctx.globalAlpha = a;
+      glow(ctx, cx, cy, 40 * sc, col, 0.25);
+      ctx.translate(cx, cy);
+      ctx.scale(sc, sc);
+      text(ctx, `${this.combo}`, 0, 0, { size: 30, align: 'center', color: col });
+      text(ctx, 'COMBO', 0, 20, { size: 10, align: 'center', color: '#ffe9a8' });
+      ctx.restore();
+      // barra do tempo restante
+      ctx.globalAlpha = a;
+      ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(cx - 24, cy + 28, 48, 3);
+      ctx.fillStyle = col; ctx.fillRect(cx - 24, cy + 28, 48 * (this.comboT / 1.8), 3);
+      ctx.globalAlpha = 1;
+    }
     if (this.hurtFlash > 0) {
       const g = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.35, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.65);
       g.addColorStop(0, 'rgba(255,0,0,0)');
@@ -1960,6 +2026,37 @@ export class World {
       ctx.beginPath();
       ctx.ellipse(e.x, e.y, e.radius * 1.1 * (d.spriteScale ?? 1) ** 0.5, 4, 0, 0, Math.PI * 2);
       ctx.fill();
+    }
+    // pernas: quem anda no chão (feras, golens, cogumelos) mexe as patas — a parte de baixo do desenho é cortada em
+    // duas metades (pata de trás e da frente) que sobem e avançam alternadas, enquanto o corpo balança
+    const legged = !e.dead && (d.shape === 'beast' || d.shape === 'golem' || d.shape === 'mushroom') && (e.moving || e.state === 'charging');
+    if (legged) {
+      const h = spriteHeight(name, d.spriteScale ?? 1);
+      const w = h * 1.6;
+      const legH = h * (d.shape === 'beast' ? 0.34 : 0.28);
+      const base = e.y + 1;
+      const fast = e.state === 'charging' ? 16 : d.shape === 'beast' ? 11 : 7;
+      const ph = t * fast;
+      const lift = Math.min(7, h * 0.13), stride = Math.min(7, h * 0.12);
+      const opts = { scale: d.spriteScale, sx, sy, rot, alpha, flash: e.flash > 0 };
+      // corpo (de cima), balançando no ritmo dos passos
+      ctx.save();
+      ctx.beginPath(); ctx.rect(e.x - w, base - h * 1.6, w * 2, h * 1.6 - legH + 1.5); ctx.clip();
+      drawSprite(ctx, name, 0, e.x + ox, base + oy - Math.abs(Math.sin(ph)) * 1.5, e.facing, opts);
+      ctx.restore();
+      // patas: metade de trás e metade da frente, em fases opostas
+      for (const side of [-1, 1]) {
+        const k = side < 0 ? ph : ph + Math.PI;
+        const dx = Math.cos(k) * stride * e.facing, dy = -Math.max(0, Math.sin(k)) * lift;
+        ctx.save();
+        ctx.beginPath();
+        const x0 = side * e.facing < 0 ? e.x - w : e.x;
+        ctx.rect(x0, base - legH, w, legH + 4);
+        ctx.clip();
+        drawSprite(ctx, name, 0, e.x + ox + dx, base + oy + dy, e.facing, opts);
+        ctx.restore();
+      }
+      return;
     }
     drawSprite(ctx, name, 0, e.x + ox, e.y + oy + 1, e.facing, { scale: d.spriteScale, sx, sy, rot, alpha, flash: e.flash > 0 });
   }

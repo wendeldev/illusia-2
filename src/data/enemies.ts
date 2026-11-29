@@ -112,6 +112,19 @@ export const ENEMIES: EnemyDef[] = [
   }),
 ];
 
+// Inimigos comuns mais ativos: cada formato ganha um golpe especial próprio (além do que já tiver).
+// Lobos e feras dão bote, golens batem no chão, cogumelos soltam esporos, lodos saltam e esmagam, voadores mergulham.
+for (const e of ENEMIES) {
+  if (e.boss) continue;
+  const has = (k: AbilityDef['kind']) => (e.abilities ?? []).some((a) => a.kind === k);
+  const add = (a: AbilityDef) => { e.abilities = [...(e.abilities ?? []), a]; };
+  if (e.shape === 'beast' && !has('charge')) add(charge(320, 1.15, 0.55, 4.5));
+  if (e.shape === 'golem' && !has('slam')) add(slam(58, 1.3, 0.75, 6));
+  if (e.shape === 'mushroom' && !has('shoot')) add(shoot(e.color, 3, 0.35, 0.55, 5, 170, 300, 0.6));
+  if (e.shape === 'blob' && !has('slam')) add(slam(40, 1.1, 0.55, 5));
+  if (e.shape === 'flyer' && !has('charge')) add(charge(330, 1.1, 0.45, 4.5));
+}
+
 // Sprite de cada inimigo (atlas em public/sprites) e escala extra (chefes maiores).
 const SPRITES: Record<string, [string, number?]> = {
   moss_slime: ['slime_green'], shadow_wolf: ['wolf'], leaf_bat: ['bat_green'], alpha_wolf: ['werewolf', 0.85], moss_guardian: ['treant', 1.7],
