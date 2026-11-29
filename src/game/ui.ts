@@ -763,6 +763,8 @@ export class Ui {
     }
   }
 
+  /** qualidade gráfica do modo 3D (salva no aparelho) */
+  gfx: 'auto' | 'high' | 'low' = (() => { try { return (localStorage.getItem('lumen-gfx') as 'auto' | 'high' | 'low') || 'auto'; } catch { return 'auto'; } })();
   private stageIntro: { name: string; sub: string; t: number } | null = null;
   private fade = 0;
   private lastT = 0;
@@ -1755,6 +1757,17 @@ export class Ui {
     button(lx, 64, sfx.muted ? '🔇 Som' : '🔊 Som', !sfx.muted, () => { sfx.setMuted(!sfx.muted); sfx.play('ui'); });
     button(lx + 70, 70, music.muted ? '🎵 Música ✕' : '🎵 Música', !music.muted, () => { music.setMuted(!music.muted); sfx.play('ui'); });
     button(lx + 146, 74, `📜 Missões`, true, () => { this.modal = { kind: 'quests' }; sfx.play('ui'); });
+    // gráficos (só no modo 3D): Alto = brilho e acabamento sempre; Leve = sem; Auto = desliga se ficar lento
+    const bd = world.layer3d as { setBloom?: (on: boolean | null) => void } | null;
+    if (bd?.setBloom) {
+      const g = this.gfx;
+      button(lx + 324, 80, `✨ ${g === 'high' ? 'Alto' : g === 'low' ? 'Leve' : 'Auto'}`, g !== 'low', () => {
+        this.gfx = g === 'auto' ? 'high' : g === 'high' ? 'low' : 'auto';
+        try { localStorage.setItem('lumen-gfx', this.gfx); } catch { /* ignore */ }
+        bd.setBloom!(this.gfx === 'auto' ? null : this.gfx === 'high');
+        sfx.play('ui');
+      });
+    }
     const inTown = world.stage.id === 'lumen';
     button(lx + 226, 92, `⚔ Classe`, inTown, () => {
       if (inTown) { this.openClasses(); sfx.play('ui'); } else { this.toast('Troque de classe na vila'); sfx.play('nomp'); }

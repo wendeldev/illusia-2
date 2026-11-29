@@ -29,6 +29,12 @@ O jogo abre em 3D por padrão. Para o modo 2D (mais leve), abra com `?2d` no end
 - Os desenhos dos poderes, números, textos e menus continuam no canvas 2D, por cima, com o fundo transparente.
 O Three.js só é baixado no modo 3D. Sem WebGL, o jogo segue em 2D.
 
+Acabamento visual do 3D (`src/engine/backdrop3d.ts`): brilho (bloom) em poderes, portais, lava e itens; filtro de
+cinema (cor mais viva, contraste e vinheta); neblina de profundidade; luz do sol que muda com o clima da fase (dia,
+entardecer, noite, caverna); e superfície dos lagos (água, pântano, areia movediça, gelo e lava) desenhada no chão 3D,
+com ondas. No menu do personagem o botão **✨** escolhe a qualidade: **Auto** (desliga o brilho se o aparelho ficar
+abaixo de 40 fps), **Alto** (sempre ligado) ou **Leve** (sempre desligado). A escolha fica salva no aparelho.
+
 ## Controles
 
 | | PC | Celular |

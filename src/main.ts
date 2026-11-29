@@ -26,6 +26,9 @@ if (use3d) {
   // o Three.js só é baixado no modo 3D
   import('./engine/backdrop3d').then(({ Backdrop3D }) => {
     backdrop = new Backdrop3D(bgCanvas);
+    // qualidade gráfica escolhida no menu (Auto mede o fps e desliga o brilho se ficar lento)
+    const gfx = (() => { try { return localStorage.getItem('lumen-gfx'); } catch { return null; } })();
+    if (gfx === 'high' || gfx === 'low') backdrop.setBloom(gfx === 'high');
     bgCanvas.style.display = 'block';
     setBackdrop3D(true);
   }).catch((err) => console.error('Modo 3D indisponível (sem WebGL?)', err));

@@ -1764,7 +1764,7 @@ export class World {
       stageId: this.stage.id, stageWidth: this.stage.width, camX: Math.round(this.camX), camY: Math.round(this.camY),
       time: this.time, shakeX: this.shakeX, shakeY: this.shakeY,
       spec: () => this.scenery.backdropSpec(this.stage.width), lights,
-      theme: this.stage.theme, terrain: { ground: this.terrain.ground, platforms: this.terrain.platforms },
+      theme: this.stage.theme, terrain: { ground: this.terrain.ground, platforms: this.terrain.platforms, water: this.terrain.water },
       particles: this.particles, effects: this.effects, halos: this.halos(),
     };
   }

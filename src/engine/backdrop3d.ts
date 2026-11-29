@@ -9,6 +9,11 @@
 // Os desenhos dos poderes, números, textos e menus continuam no canvas 2D, por cima de tudo, com o fundo transparente.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import type { BackdropSpec } from '../game/art/scenery';
 import { platTile, PX_TILES, TILE_W } from '../game/art/ground';
 import type { SceneryTheme, TerrainSeg } from '../types';
@@ -36,7 +41,7 @@ export interface BackdropState {
   spec: () => BackdropSpec;
   lights: BackdropLight[];
   theme: SceneryTheme;
-  terrain: { ground: TerrainSeg[]; platforms: TerrainSeg[] };
+  terrain: { ground: TerrainSeg[]; platforms: TerrainSeg[]; water?: { x0: number; x1: number; y: number; kind?: string }[] };
   /** partículas: x, y (chão), z (altura), d (profundidade), vida, tamanho, cor */
   particles: { x: number; y: number; z: number; d?: number; life: number; maxLife: number; size: number; color: string }[];
   /** ondas de choque (anel no chão) */
@@ -61,7 +66,18 @@ export class Backdrop3D {
   private layers: { group: THREE.Group; parallax: number; drift: number }[] = [];
   private stageId = '';
   // Lambert divide a luz por π: ambiente π = cores iguais às do 2D (noite e entardecer tingem)
-  private ambient = new THREE.AmbientLight(0xffffff, Math.PI);
+  private ambient = new THREE.AmbientLight(0xffffff, Math.PI * 0.72);
+  /** sol: de cima e um pouco da esquerda — topos dos blocos mais claros que as frentes (volume) */
+  private sun = new THREE.DirectionalLight(0xffffff, Math.PI * 0.45);
+  /** brilho (bloom) nas luzes fortes: poderes, faíscas, itens raros, lava; desliga sozinho se o aparelho ficar lento */
+  private composer: EffectComposer | null = null;
+  private bloom: UnrealBloomPass | null = null;
+  private bloomOn = true;
+  private fpsT = 0;
+  private fpsN = 0;
+  private lastFrame = 0;
+  /** superfícies dos lagos (topo em perspectiva) com brilho andando */
+  private waterTex: THREE.CanvasTexture | null = null;
   /** brilhos aditivos dos poderes e projéteis no cenário do fundo (luz que soma cor, até em cenários escuros) */
   private glows: THREE.Sprite[] = [];
   private sky: THREE.CanvasTexture | null = null;
@@ -93,6 +109,30 @@ export class Backdrop3D {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.scene.add(this.ambient);
+    this.scene.add(this.sun, this.sun.target);
+    // pós-processamento: brilho só no que for bem claro (limiar alto)
+    try {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 288), 0.75, 0.55, 0.82);
+      this.composer.addPass(this.bloom);
+      // acabamento de cinema: cores um pouco mais vivas, contraste leve e vinheta nas bordas
+      this.composer.addPass(new ShaderPass({
+        uniforms: { tDiffuse: { value: null } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+          void main() {
+            vec4 c = texture2D(tDiffuse, vUv);
+            float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+            c.rgb = mix(vec3(l), c.rgb, 1.14);
+            c.rgb = (c.rgb - 0.5) * 1.06 + 0.5;
+            vec2 d = vUv - 0.5;
+            c.rgb *= 1.0 - smoothstep(0.42, 0.85, length(d * vec2(1.25, 1.0))) * 0.4;
+            gl_FragColor = c;
+          }`,
+      }));
+      this.composer.addPass(new OutputPass());
+    } catch { this.composer = null; }
     const glowTex = radialTexture();
     for (let i = 0; i < MAX_LIGHTS; i++) {
       // atrás do terreno (o terreno, mais perto, esconde o brilho)
@@ -143,7 +183,10 @@ export class Backdrop3D {
       for (const m of [ring, halo]) { m.visible = false; this.scene.add(m); }
       this.rings.push(ring); this.halos.push(halo);
     }
-    const resize = () => this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    const resize = () => {
+      this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+      this.composer?.setSize(window.innerWidth, window.innerHeight);
+    };
     resize();
     window.addEventListener('resize', resize);
   }
@@ -164,7 +207,7 @@ export class Backdrop3D {
 
   /** Placa com um quadro do atlas, canto de cima à esquerda em (x, y), com y para baixo como no 2D. */
   /** Placa do fundo (sem iluminação: as luzes dos poderes só valem no primeiro plano; o brilho do fundo é aditivo). */
-  private quad(name: string, x: number, y: number, w: number, h: number, opts: { flip?: boolean; opacity?: number; tint?: THREE.Color } = {}): THREE.Mesh | null {
+  private quad(name: string, x: number, y: number, w: number, h: number, opts: { flip?: boolean; opacity?: number; tint?: THREE.Color; noFog?: boolean } = {}): THREE.Mesh | null {
     const src = spriteSource(name);
     if (!src) return null;
     const geo = new THREE.PlaneGeometry(w, h);
@@ -176,6 +219,7 @@ export class Backdrop3D {
     const params = { map: this.texture(src.img), transparent: true, opacity: opts.opacity ?? 1, depthWrite: false, alphaTest: 0.02 };
     const mat = new THREE.MeshBasicMaterial(params);
     if (opts.tint) mat.color.copy(opts.tint);
+    if (opts.noFog) mat.fog = false;
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x + w / 2, -(y + h / 2), 0);
     return m;
@@ -220,13 +264,20 @@ export class Backdrop3D {
     this.sky = new THREE.CanvasTexture(c);
     this.sky.colorSpace = THREE.SRGBColorSpace;
     this.scene.background = this.sky;
+    // neblina de profundidade: o que está longe some aos poucos na cor do horizonte (o plano do jogo fica nítido)
+    const fogCol = new THREE.Color(sp.sky[1]).multiply(new THREE.Color(mood === 'night' ? '#b8c0e8' : mood === 'dusk' ? '#ffe0c8' : '#ffffff'));
+    this.scene.fog = sp.theme === 'cave' ? new THREE.Fog(0x0b0a14, DIST * 1.6, DIST * 9) : new THREE.Fog(fogCol, DIST * 1.8, DIST * 16);
+    // sol pela hora do dia: dia branco, entardecer alaranjado, noite azul e fraco
+    this.sun.color.set(mood === 'night' ? '#8a9cff' : mood === 'dusk' ? '#ffb070' : '#fff4e0');
+    this.sun.intensity = Math.PI * (mood === 'night' ? 0.3 : mood === 'dusk' ? 0.5 : 0.45);
+    this.ambient.intensity = Math.PI * (sp.theme === 'cave' ? 0.8 : 0.72);
     // lua / pôr do sol (quase parado)
     if (sp.moon) {
       const moon = this.layer(0.02);
       const s = spriteSource(sp.moon);
       if (s) {
         const h = sp.moon === 'sunset' ? 54 : 46, w = (s.w / s.h) * h;
-        const m = this.quad(sp.moon, VIEW_W * 0.78 - w / 2, sp.panoTop + 235 * 0.42 - h, w, h, {});
+        const m = this.quad(sp.moon, VIEW_W * 0.78 - w / 2, sp.panoTop + 235 * 0.42 - h, w, h, { noFog: true });
         if (m) moon.add(m);
       }
     }
@@ -399,6 +450,18 @@ export class Backdrop3D {
       add(this.face(pl, [[x0, ya - 10, 0.4], [x1, yb - 10, 0.4], [x0, ba, 0.4], [x1, bb, 0.4]],
         [[0, 1], [(x1 - x0) / 52, 1], [0, 0], [(x1 - x0) / 52, 0]], [1, 0.9], { cut: true }));
     }
+    // lagos: superfície em perspectiva (do plano do jogo para o fundo), translúcida, com reflexo andando
+    for (const w of st.terrain.water ?? []) {
+      const col: Record<string, number> = { water: 0x3a8ae0, bog: 0x6a7a30, quicksand: 0xd0a060, ice: 0xbfe6ff, lava: 0xff7a20 };
+      const geo = new THREE.PlaneGeometry(w.x1 - w.x0, GROUND_D);
+      geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({ color: col[w.kind ?? 'water'] ?? col.water, map: this.waterTexture(), transparent: true,
+        opacity: w.kind === 'lava' ? 0.95 : 0.6, depthWrite: false, fog: false });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set((w.x0 + w.x1) / 2, -w.y, -GROUND_D / 2);
+      m.renderOrder = 6;
+      this.terrain.add(m);
+    }
       for (const b of buckets.values()) {
       const geo = mergeGeometries(b.geos);
       b.geos.forEach((g2) => g2.dispose());
@@ -542,8 +605,53 @@ export class Backdrop3D {
       this.actorMesh.scale.set(av.w, av.h, 1);
       this.actorMesh.position.set(st.camX + av.w / 2, -(st.camY + av.h / 2), 0);
     }
-    this.renderer.render(this.scene, this.camera);
+    // sol acompanha a câmera (de cima, da esquerda e da frente)
+    this.sun.position.set(cx - 300, -cy + 700, 450);
+    this.sun.target.position.set(cx, -cy, -40);
+    if (this.waterTex) this.waterTex.offset.x = (st.time * 0.05) % 1;
+    this.renderScene();
   }
+
+  private waterTexture(): THREE.Texture {
+    if (!this.waterTex) {
+      this.waterTex = new THREE.CanvasTexture(waterCanvas());
+      this.waterTex.wrapS = this.waterTex.wrapT = THREE.RepeatWrapping;
+      this.waterTex.repeat.set(4, 2);
+    }
+    return this.waterTex;
+  }
+
+  /** Liga/desliga o brilho (opção de gráficos); 'auto' volta a medir o fps. */
+  forceBloom: boolean | null = null;
+  setBloom(on: boolean | null): void { this.forceBloom = on; this.bloomOn = on ?? true; this.fpsT = 0; this.fpsN = 0; }
+
+  /** Desenha a cena (com brilho se o aparelho aguentar; mede o fps e desliga o brilho se ficar abaixo de 40). */
+  private renderScene(): void {
+    const now = performance.now();
+    if (this.lastFrame) {
+      this.fpsT += now - this.lastFrame;
+      this.fpsN++;
+      if (this.fpsT > 3000) {
+        const fps = (this.fpsN * 1000) / this.fpsT;
+        if (this.forceBloom === null && this.bloomOn && fps < 40) this.bloomOn = false;
+        this.fpsT = 0; this.fpsN = 0;
+      }
+    }
+    this.lastFrame = now;
+    if (this.composer && (this.forceBloom ?? this.bloomOn)) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
+  }
+}
+
+/** Textura de ondinhas para os lagos (faixas claras que andam). */
+function waterCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 32;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#b0b0b0'; g.fillRect(0, 0, 64, 32);
+  g.fillStyle = '#ffffff';
+  for (let k = 0; k < 14; k++) g.fillRect((k * 23) % 64, (k * 7) % 32, 6 + (k % 3) * 4, 1);
+  return c;
 }
 
 /** Degradê radial branco (centro forte, borda transparente) para os brilhos. */
