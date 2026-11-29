@@ -94,8 +94,10 @@ function makeStage(r: number, s: number): StageDef {
     width, depth,
     theme: region.theme,
     // Bosque Sussurrante: selva com rampas, lagos, blocos de pedra, ilhas e baús
-    terrain: region.theme === 'forest' ? generateJungle(n, width, s >= 5 ? 2 : 1)
-      : generateTerrain(n, width, region.theme === 'sky' || region.theme === 'snow' ? 1.3 : 1),
+    // regiões abertas: fases com rampas, lagos (água, lama, areia movediça, gelo ou lava), blocos, ilhas e baús;
+    // caverna e cidadela continuam com o terreno de degraus e escadas
+    terrain: region.theme !== 'cave' && region.theme !== 'castle' ? generateJungle(n, width, Math.min(4, 1 + Math.floor((n - 1) / 20) + (s >= 5 ? 1 : 0)), region.theme)
+      : generateTerrain(n, width, 1),
     mood: moodFor(region.theme, s),
     // nível dos monstros: fases 1–5 = níveis 1–5; depois começa no 8 e sobe 1 por fase
     level: monsterLevel(n),

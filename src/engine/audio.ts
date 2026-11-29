@@ -3,7 +3,8 @@
 
 export type SoundName =
   | 'swing' | 'hit' | 'heavy' | 'crit' | 'kill' | 'hurt'
-  | 'wind' | 'whirl' | 'thunder' | 'levelup' | 'coin' | 'ui' | 'wave' | 'nomp' | 'jump' | 'land';
+  | 'wind' | 'whirl' | 'thunder' | 'levelup' | 'coin' | 'ui' | 'wave' | 'nomp' | 'jump' | 'land'
+  | 'slash' | 'stab' | 'magic' | 'open' | 'close' | 'equip' | 'buy' | 'achieve' | 'roar' | 'tick';
 
 const MUTE_KEY = 'lumen-muted';
 
@@ -96,9 +97,10 @@ export class Sfx {
         this.tone(130 * v, 40, 0.22, 'sine', 0.6);
         break;
       case 'crit':
-        this.noise(0.1, 0.55, 'lowpass', 3500, 500);
-        this.tone(900 * v, 1600, 0.1, 'triangle', 0.25);
-        this.tone(160, 50, 0.12, 'square', 0.2);
+        this.noise(0.16, 0.75, 'lowpass', 4500, 300);
+        this.tone(900 * v, 1800, 0.12, 'triangle', 0.3);
+        this.tone(160, 40, 0.2, 'square', 0.3);
+        this.tone(60, 30, 0.25, 'sine', 0.5);
         break;
       case 'kill':
         this.tone(420 * v, 90, 0.2, 'square', 0.16);
@@ -129,6 +131,39 @@ export class Sfx {
       case 'land': this.noise(0.06, 0.18, 'lowpass', 900, 200); break;
       case 'wave': this.tone(110, 70, 0.5, 'sawtooth', 0.18); break;
       case 'nomp': this.tone(220, 160, 0.12, 'square', 0.12); break;
+      // golpes por arma: espada (corte metálico), adaga (estocada curta e aguda), cajado (brilho mágico)
+      case 'slash':
+        this.noise(0.12, 0.32, 'bandpass', 1400 * v, 4200 * v);
+        this.tone(1800 * v, 2600, 0.06, 'triangle', 0.05, 0.02);
+        break;
+      case 'stab':
+        this.noise(0.05, 0.3, 'highpass', 2500 * v, 6000);
+        this.tone(1200 * v, 900, 0.04, 'square', 0.05);
+        break;
+      case 'magic':
+        [880, 1320, 1760].forEach((f, i) => this.tone(f * v, f * 1.5, 0.12, 'sine', 0.1, i * 0.03));
+        this.noise(0.15, 0.12, 'highpass', 4000, 8000);
+        break;
+      // menus
+      case 'open': this.tone(440, 880, 0.08, 'triangle', 0.14); this.noise(0.08, 0.08, 'bandpass', 1500, 3000); break;
+      case 'close': this.tone(700, 350, 0.07, 'triangle', 0.12); break;
+      case 'equip':
+        this.noise(0.08, 0.3, 'bandpass', 2200, 900);
+        this.tone(520, 780, 0.1, 'square', 0.08, 0.04);
+        break;
+      case 'buy':
+        [784, 988, 1319].forEach((f, i) => this.tone(f, f, 0.09, 'square', 0.08, i * 0.05));
+        break;
+      case 'achieve':
+        [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, f, 0.22, 'triangle', 0.22, i * 0.09));
+        this.tone(1568, 1568, 0.4, 'sine', 0.12, 0.45);
+        break;
+      case 'roar':
+        this.noise(0.9, 0.8, 'lowpass', 900, 120);
+        this.tone(110, 55, 0.9, 'sawtooth', 0.35);
+        this.tone(165, 70, 0.8, 'square', 0.12, 0.05);
+        break;
+      case 'tick': this.tone(1200, 1200, 0.03, 'square', 0.05); break;
     }
   }
 }

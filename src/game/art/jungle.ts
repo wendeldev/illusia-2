@@ -37,14 +37,24 @@ export function drawChests(ctx: Ctx, terrain: Terrain, opened: Map<number, numbe
   });
 }
 
+/** Cores dos lagos: topo, meio, fundo, linha da superfície. */
+const LIQUID: Record<string, [string, string, string, string]> = {
+  water: ['rgba(70,150,230,0.55)', 'rgba(30,90,180,0.75)', 'rgba(10,40,110,0.9)', 'rgba(200,235,255,0.75)'],
+  bog: ['rgba(110,130,60,0.6)', 'rgba(70,90,40,0.8)', 'rgba(30,40,20,0.92)', 'rgba(190,220,120,0.6)'],
+  quicksand: ['rgba(220,180,110,0.75)', 'rgba(190,140,80,0.88)', 'rgba(120,80,40,0.95)', 'rgba(255,230,170,0.7)'],
+  ice: ['rgba(190,230,255,0.6)', 'rgba(140,200,240,0.75)', 'rgba(80,140,200,0.9)', 'rgba(255,255,255,0.9)'],
+  lava: ['rgba(255,170,50,0.85)', 'rgba(230,80,20,0.92)', 'rgba(120,20,10,0.95)', 'rgba(255,240,150,0.9)'],
+};
+
 /** Água rasa por cima dos pés: faixa azul transparente com ondinhas e brilhos. */
 export function drawWater(ctx: Ctx, terrain: Terrain, camX: number, bottom: number, t: number): void {
   for (const w of terrain.water) {
     if (w.x1 - camX < -20 || w.x0 - camX > VIEW_W + 20) continue;
+    const C = LIQUID[w.kind ?? 'water'];
     const g = ctx.createLinearGradient(0, w.y, 0, bottom);
-    g.addColorStop(0, 'rgba(70,150,230,0.55)');
-    g.addColorStop(0.25, 'rgba(30,90,180,0.75)');
-    g.addColorStop(1, 'rgba(10,40,110,0.9)');
+    g.addColorStop(0, C[0]);
+    g.addColorStop(0.25, C[1]);
+    g.addColorStop(1, C[2]);
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.moveTo(w.x0, bottom);
@@ -53,7 +63,7 @@ export function drawWater(ctx: Ctx, terrain: Terrain, camX: number, bottom: numb
     ctx.closePath();
     ctx.fill();
     // linha clara da superfície e brilhos
-    ctx.strokeStyle = 'rgba(200,235,255,0.75)';
+    ctx.strokeStyle = C[3];
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (let x = w.x0; x <= w.x1; x += 6) {

@@ -1,6 +1,6 @@
 import { VIEW_W, type Point } from './view';
 
-export type Action = 'attack' | 'jump' | 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'interact' | 'menu' | 'potHp' | 'potMp' | 'bag' | 'events' | 'pass';
+export type Action = 'attack' | 'jump' | 'skill1' | 'skill2' | 'skill3' | 'skill4' | 'interact' | 'menu' | 'potHp' | 'potMp' | 'bag' | 'events' | 'pass' | 'goals';
 
 export interface TouchButton {
   action: Action;
@@ -16,7 +16,7 @@ const KEY_ACTIONS: Record<string, Action> = {
   KeyL: 'skill2', KeyC: 'skill2',
   KeyI: 'skill3', KeyV: 'skill3',
   KeyO: 'skill4', KeyB: 'skill4',
-  KeyH: 'potHp', KeyU: 'potMp', KeyG: 'bag', KeyN: 'events', KeyP: 'pass',
+  KeyH: 'potHp', KeyU: 'potMp', KeyG: 'bag', KeyN: 'events', KeyP: 'pass', KeyT: 'goals',
   KeyE: 'interact', Enter: 'interact', Space: 'jump',
   Escape: 'menu', KeyM: 'menu', Tab: 'menu',
 };
@@ -108,6 +108,12 @@ export class Input {
     const len = Math.hypot(x, y);
     if (len > 1) { x /= len; y /= len; }
     this.axis = { x, y };
+  }
+
+  /** Botão de toque sendo segurado agora (para o efeito de aperto). */
+  held(action: Action): boolean {
+    for (const a of this.pointerButtons.values()) if (a === action) return true;
+    return false;
   }
 
   /** true uma vez por aperto */

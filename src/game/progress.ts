@@ -39,6 +39,10 @@ export interface Progress {
   eventsCleared?: Record<string, number>;
   /** equipamentos já vistos no inventário (os outros aparecem com o selo "N" de novo) */
   seen?: string[];
+  /** estatísticas, missões diárias/semanais e conquistas (src/game/goals.ts) */
+  goals?: import('./goals').GoalState;
+  /** melhor andar vencido na Torre */
+  towerBest?: number;
   /** recompensas do passe de batalha já resgatadas */
   passClaimed?: string[];
 }

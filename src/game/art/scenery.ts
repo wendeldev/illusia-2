@@ -833,7 +833,73 @@ export class Scenery {
   // ───────────────────────── primeiro plano e luz ─────────────────────────
 
   /** `player` em coordenadas de tela (pés). */
+  /** Clima por região: folhas caindo (bosque, vila, céu), chuva com relâmpagos (pântano), rajadas de areia (deserto),
+   * cinzas (cidadela) e vaga-lumes nas fases de noite. Desenhado na tela, por cima do cenário. */
+  private weather(ctx: Ctx, camX: number, t: number): void {
+    const th = this.stage.theme, night = this.stage.mood === 'night';
+    const W = VIEW_W, H = VIEW_H;
+    ctx.save();
+    if (th === 'forest' || th === 'village' || th === 'sky') {
+      const cols = th === 'sky' ? ['#ffd6f0', '#ffffff'] : ['#e8a040', '#c86a2a', '#8ac04a', '#f0c050'];
+      for (let k = 0; k < 16; k++) {
+        const sp = 18 + (k % 5) * 6;
+        const y = ((t * sp + k * 61) % (H + 40)) - 20;
+        const x = (((k * 137 - camX * (0.3 + (k % 3) * 0.2) + Math.sin(t * 0.8 + k) * 30) % (W + 40)) + W + 40) % (W + 40) - 20;
+        const rot = t * (1 + (k % 3)) + k;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.scale(1, Math.abs(Math.sin(rot * 1.3)) * 0.8 + 0.2);
+        ctx.fillStyle = cols[k % cols.length];
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath(); ctx.ellipse(0, 0, 3.5, 1.8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+    }
+    if (th === 'swamp') {
+      // chuva inclinada
+      ctx.strokeStyle = 'rgba(190,215,255,0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let k = 0; k < 90; k++) {
+        const x = (((k * 53.7 - camX * 0.6 + t * 120) % (W + 60)) + W + 60) % (W + 60) - 30;
+        const y = (t * 520 + k * 97) % (H + 30) - 15;
+        ctx.moveTo(x, y); ctx.lineTo(x - 5, y + 14);
+      }
+      ctx.stroke();
+      // relâmpago de vez em quando (mais à noite)
+      const cyc = (t + this.seed * 0.01) % (night ? 7 : 13);
+      if (cyc < 0.18) {
+        ctx.fillStyle = `rgba(220,230,255,${0.35 * (1 - cyc / 0.18)})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+    if (th === 'desert') {
+      ctx.strokeStyle = 'rgba(240,210,150,0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let k = 0; k < 26; k++) {
+        const y = (k * 47 + Math.sin(t + k) * 10) % H;
+        const x = (((k * 211 - t * (160 + (k % 4) * 40) - camX * 0.5) % (W + 120)) + W + 120) % (W + 120) - 60;
+        ctx.moveTo(x, y); ctx.lineTo(x + 26 + (k % 3) * 10, y - 2);
+      }
+      ctx.stroke();
+    }
+    if (th === 'castle') {
+      for (let k = 0; k < 30; k++) {
+        const y = H - ((t * (10 + (k % 4) * 5) + k * 37) % (H + 20));
+        const x = (((k * 97 - camX * 0.4 + Math.sin(t + k) * 20) % W) + W) % W;
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = k % 3 ? '#8a7aa0' : '#c49bff';
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+    ctx.restore();
+    if (night && th !== 'cave' && th !== 'swamp' && th !== 'forest') this.fireflies(ctx, camX, t, '#f0ff9a', 0.8);
+  }
+
   drawForeground(ctx: Ctx, camX: number, t: number, player: { x: number; y: number }): void {
+    this.weather(ctx, camX, t);
     switch (this.stage.theme) {
       case 'village': {
         this.butterflies(ctx, camX, t);

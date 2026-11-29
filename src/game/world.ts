@@ -3,6 +3,7 @@ import { slotSkills } from './skillslots';
 import { EVENT_ITEMS, rollEnemyDrops, type Drop } from './loot';
 import { bagItem } from '../data/items';
 import type { SoundName } from '../engine/audio';
+import type { StatKey } from '../data/goals';
 import type { Input } from '../engine/input';
 import { VIEW_W, VIEW_H } from '../engine/view';
 import type { EnemyDef, HumanLook, NpcDef, PortalDef, SkillDef, StageDef } from '../types';
@@ -53,6 +54,8 @@ export interface WorldHooks {
   /** um item foi pego do chão (o jogo guarda no progresso) */
   pickup(d: Drop): void;
   save(): void;
+  /** estatísticas (missões e conquistas) */
+  stat(key: StatKey, n?: number): void;
   sound(name: SoundName): void;
   vibrate(ms: number): void;
 }
@@ -332,6 +335,11 @@ export class World {
   private particles: Particle[] = [];
   /** congela o mundo por instantes no impacto (sensação de peso) */
   private hitStop = 0;
+  /** entrada do chefe (cinema) */
+  bossIntro: { name: string; sub: string; t: number; color: string } | null = null;
+  /** fase da vida do chefe (1, 2, 3) para avisar a troca */
+  private bossPhase = 1;
+  private hazardT = 0;
   /** combo de acertos (some depois de 1,8 s sem acertar) */
   private combo = 0;
   private comboT = 0;
@@ -494,6 +502,12 @@ export class World {
     this.soundsThisFrame.clear();
     this.shakeT = Math.max(0, this.shakeT - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    // entrada do chefe: o mundo anda em câmera lenta por um instante
+    if (this.bossIntro) {
+      this.bossIntro.t += dt;
+      if (this.bossIntro.t > 2.6) this.bossIntro = null;
+      else if (this.bossIntro.t < 1.6) dt *= 0.3;
+    }
     if (this.hitStop > 0) {
       this.hitStop -= dt;
       if (active && !this.player.dead) this.readCommands(input);
@@ -509,6 +523,13 @@ export class World {
     if (this.streakT <= 0) this.streak = 0;
     this.updatePickups(dt);
     this.updateChests(dt);
+    this.updateHazards(dt);
+    // chefe trocando de fase (a cada 1/3 da vida): aviso e tremor
+    const bs = this.boss;
+    if (bs) {
+      const ph = bs.hp / bs.maxHp > 0.66 ? 1 : bs.hp / bs.maxHp > 0.33 ? 2 : 3;
+      if (ph > this.bossPhase) { this.bossPhase = ph; this.hooks.toast(ph === 3 ? `${bs.def.name}: fase final!` : `${bs.def.name}: fase ${ph}!`); this.shake(7, 0.5); this.sound('roar'); }
+    } else this.bossPhase = 1;
     for (const id in p.cooldowns) p.cooldowns[id] = Math.max(0, p.cooldowns[id] - dt);
     p.flash = Math.max(0, p.flash - dt);
     p.invuln = Math.max(0, p.invuln - dt);
@@ -610,7 +631,7 @@ export class World {
     const maxX = this.waveActive ? this.camX + VIEW_W - 16 : this.stage.width - 16;
     const wasAir = !p.onGround;
     const dashVx = p.dash ? p.dash.vx : 0;
-    moveBody(p, (move * PLAYER_SPEED * (this.buffs.speed ? 1.3 : 1) + p.vx + dashVx) * dt, dt, this.terrain, minX, maxX);
+    moveBody(p, (move * PLAYER_SPEED * (this.buffs.speed ? 1.3 : 1) * this.moveSpeedMul() + p.vx + dashVx) * dt, dt, this.terrain, minX, maxX);
     if (p.dash) this.updateDash(dt);
     if (wasAir && p.onGround) { this.sound('land'); p.landT = 0.2; }
     p.vx *= Math.pow(0.002, dt);
@@ -723,7 +744,9 @@ export class World {
     p.attackTimer = time;
     this.startAnim((['combo0', 'combo1', 'combo2'] as const)[COMBO.indexOf(step)], time + 0.06);
     const finisher = step === COMBO[COMBO.length - 1];
-    this.sound('swing');
+    // som do golpe pela arma: espada corta, adaga estoca, cajado brilha
+    const wk = getItem(this.progress.equipped.weapon ?? 'training_sword').weaponKind ?? 'sword';
+    this.sound(basic.kind === 'shot' ? 'magic' : wk === 'dagger' ? 'stab' : 'slash');
     if (basic.kind === 'shot') {
       // classes de longe: cada golpe do combo é um disparo (o 3º mais forte)
       this.projectiles.push({
@@ -1018,6 +1041,7 @@ export class World {
     this.gore(e, hx, bodyZ, Math.sign(knock) || 1, crit ? 16 : heavy ? 10 : 6);
     if (crit || heavy) this.effects.push({ kind: 'ring', x: e.x, y: e.y, dir: 1, radius: e.radius * (crit ? 2.4 : 1.6), color: crit ? '#ffd36b' : '#ffffff', life: 0.25, maxLife: 0.25 });
     // tremor e congelada curta: mais forte no crítico e nos golpes pesados
+    if (crit) this.hooks.stat('crits');
     if (crit) { this.sound('crit'); this.shake(8, 0.22); this.freeze(0.1); this.hooks.vibrate(40); }
     else if (heavy) { this.sound('hit'); this.shake(4.5, 0.14); this.freeze(0.06); }
     else { this.sound('hit'); this.shake(2, 0.07); this.freeze(0.03); }
@@ -1025,11 +1049,15 @@ export class World {
     this.combo = this.comboT > 0 ? this.combo + 1 : 1;
     this.comboT = 1.8;
     this.comboPop = 1;
+    if (this.combo >= 10 && this.combo % 5 === 0) this.hooks.stat('combo_max', this.combo);
     if (e.hp <= 0) this.killEnemy(e);
   }
 
   private killEnemy(e: Enemy): void {
     e.dead = true;
+    this.hooks.stat('kills');
+    this.hooks.stat(`kills_${e.def.shape}` as StatKey);
+    if (e.def.boss) this.hooks.stat('bosses');
     e.deadTimer = e.def.bossAnim ? 1.1 : 0.5;
     const pr = this.progress;
     const gold = Math.round(e.gold * this.stats.goldMul * (this.event ? 1.5 : 1));
@@ -1077,6 +1105,33 @@ export class World {
     this.pickups.push({ drop, icon, x, y, vx: (Math.random() - 0.5) * 160, vy: -220 - Math.random() * 120, t: 0, landed: false });
   }
 
+  /** Lagos de lava queimam; lama e areia movediça deixam lento (ver moveSpeedMul). */
+  private updateHazards(dt: number): void {
+    const p = this.player;
+    this.hazardT = Math.max(0, this.hazardT - dt);
+    const w = this.terrain.water.find((l) => p.x > l.x0 && p.x < l.x1 && p.y >= l.y - 4);
+    if (!w || p.dead) return;
+    if (w.kind === 'lava' && this.hazardT <= 0) {
+      this.hazardT = 0.5;
+      const dmg = Math.max(1, Math.round(p.maxHp * 0.05));
+      if (p.invuln <= 0) {
+        p.hp = Math.max(0, p.hp - dmg);
+        this.damageTaken += dmg;
+        this.floatText(p.x, p.y - 44, `-${dmg}`, '#ff8a3a', 13);
+        this.burst(p.x, p.y, 4, 8, '#ffb040', 120, 2.4, 200);
+        this.hurtFlash = 0.2;
+        if (p.hp <= 0) { p.hp = 0; p.dead = true; p.deadTimer = 1.2; }
+      }
+    }
+  }
+
+  /** Lama e areia movediça deixam o personagem mais lento. */
+  moveSpeedMul(): number {
+    const p = this.player;
+    const w = this.terrain.water.find((l) => p.x > l.x0 && p.x < l.x1 && p.y >= l.y - 4);
+    return w && (w.kind === 'bog' || w.kind === 'quicksand') ? 0.6 : 1;
+  }
+
   /** Baús de tesouro: abrem ao encostar e soltam o conteúdo (como um baú da bolsa). */
   private updateChests(dt: number): void {
     const p = this.player;
@@ -1087,6 +1142,7 @@ export class World {
       this.chestsOpened.set(i, 0);
       for (const d of rollChest(c.tier, this.stage.level ?? this.progress.level, this.progress.classId)) this.spawnPickup(d, c.x, c.y - 16);
       this.hooks.toast('Baú aberto!');
+      this.hooks.stat('chests');
       this.sound('coin');
     });
   }
@@ -1137,6 +1193,7 @@ export class World {
   usePotion(id: string): boolean {
     const p = this.player;
     if (p.dead || (this.progress.bag[id] ?? 0) <= 0) return false;
+    this.hooks.stat('potions');
     switch (id) {
       case 'pot_hp': p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.4); break;
       case 'pot_hp2': p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.7); break;
@@ -1168,6 +1225,7 @@ export class World {
     if (leveled) {
       this.refreshStats(true);
       this.hooks.toast(`Nível ${pr.level}!`);
+      this.hooks.stat('level_max', pr.level);
       this.sound('levelup');
       for (let i = 0; i < 24; i++) {
         const a = (i / 24) * Math.PI * 2;
@@ -1567,10 +1625,13 @@ export class World {
       }
     }
     this.sound('wave');
-    if (wave.enemies.some((g) => getEnemy(g.enemyId).boss)) {
-      this.hooks.toast('Um chefe apareceu!');
-      this.shake(5, 0.7);
-      this.hooks.vibrate(120);
+    const bossDef = wave.enemies.map((g) => getEnemy(g.enemyId)).find((d) => d.boss);
+    if (bossDef) {
+      // entrada do chefe: faixas de cinema, câmera lenta, rugido e nome grande
+      this.bossIntro = { name: bossDef.name, sub: bossDef.hp >= 600 ? 'CHEFE DA REGIÃO' : 'CHEFE', t: 0, color: bossDef.aura ?? '#ff6a6a' };
+      this.sound('roar');
+      this.shake(9, 1.0);
+      this.hooks.vibrate(200);
     }
   }
 

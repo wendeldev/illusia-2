@@ -1,6 +1,6 @@
 // Terreno de plataforma lateral: chão contínuo com degraus (alturas diferentes)
 // e plataformas flutuantes "atravessáveis" (sobe-se por baixo e pousa-se em cima).
-import type { TerrainDef, TerrainSeg } from '../types';
+import type { SceneryTheme, TerrainDef, TerrainSeg } from '../types';
 
 /** Altura total do mundo (px). A câmera mostra 360 por vez. */
 export const WORLD_H = 520;
@@ -195,16 +195,26 @@ export function generateTerrain(seed: number, width: number, hilly = 1): Terrain
 
 // ───────────────────────── selva (fases com rampas, lagos e ilhas) ─────────────────────────
 
-const FLOWERS = ['o_flowers1', 'o_flowers2', 'o_flowers3', 'o_flowers4', 'o_flowers5', 'o_flowers6', 'o_flowers7', 'flowers_y', 'flowers_b'];
-const PLANTS = ['o_plant', 'bush', 'bush2', 'o_bush_g', 'o_bush_y'];
-const ROCKS = ['o_rock1', 'o_rock2', 'o_rock3', 'o_rock4'];
+/** Enfeites de cada região: [flores/pequenos, plantas/médios, pedras], o líquido dos lagos e se tem cipós no alto. */
+const DECOR: Partial<Record<SceneryTheme, { small: string[]; plants: string[]; rocks: string[]; liquid: 'water' | 'lava' | 'ice' | 'bog' | 'quicksand'; canopy: boolean }>> = {
+  forest: { small: ['o_flowers1', 'o_flowers2', 'o_flowers3', 'o_flowers4', 'o_flowers5', 'o_flowers6', 'o_flowers7', 'flowers_y', 'flowers_b'], plants: ['o_plant', 'bush', 'bush2', 'o_bush_g', 'o_bush_y'], rocks: ['o_rock1', 'o_rock2', 'o_rock3', 'o_rock4'], liquid: 'water', canopy: true },
+  swamp: { small: ['o_mush_small', 'o_mushroom_s', 'o_flowers6'], plants: ['o_plant', 'o_mushroom', 'o_crystal_purple'], rocks: ['o_rock1', 'o_rock4'], liquid: 'bog', canopy: true },
+  ruins: { small: ['o_flowers2', 'o_plant'], plants: ['o_column_broken', 'o_bush_g'], rocks: ['o_rock2', 'o_rock3'], liquid: 'water', canopy: false },
+  desert: { small: ['o_rock3', 'o_rock2'], plants: ['o_palm', 'o_column_broken'], rocks: ['o_rock2', 'o_rock3'], liquid: 'quicksand', canopy: false },
+  snow: { small: ['o_snow_bush', 'rock_snow'], plants: ['o_pine_snow', 'o_snow_bush'], rocks: ['rock_snow', 'o_rock4'], liquid: 'ice', canopy: false },
+  volcano: { small: ['rock_lava', 'o_rock2'], plants: ['o_dead1', 'o_brazier'], rocks: ['rock_lava', 'o_rock3'], liquid: 'lava', canopy: false },
+  sky: { small: ['o_flowers1', 'o_flowers4', 'flowers_y'], plants: ['o_bush_g', 'o_tree_pink'], rocks: ['o_rock1', 'o_rock4'], liquid: 'water', canopy: false },
+};
+let FLOWERS: string[] = [], PLANTS: string[] = [], ROCKS: string[] = [];
 
 /**
  * Terreno de selva: chão com lagos rasos, morros de grama com rampas (sobe andando), blocos altos de pedra com
  * escada, ilhas flutuantes (algumas de areia com pedras) em 2–3 andares, um deque alto com rampa de descida,
  * flores e plantas espalhadas, baús no alto e cipós no topo da tela. Tudo alcançável com um pulo (≤ 90 px).
  */
-export function generateJungle(seed: number, width: number, chestTier = 1): TerrainDef {
+export function generateJungle(seed: number, width: number, chestTier = 1, theme: SceneryTheme = 'forest'): TerrainDef {
+  const D = DECOR[theme] ?? DECOR.forest!;
+  FLOWERS = D.small; PLANTS = D.plants; ROCKS = D.rocks;
   const r = rng(seed * 7919 + 31);
   const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
   const B = BASE_GROUND;
@@ -246,7 +256,7 @@ export function generateJungle(seed: number, width: number, chestTier = 1): Terr
       const w = Math.round(130 + r() * 90);
       setGround(x, x + 40, B);
       setGround(x + 40, x + 40 + w, B + 26);
-      water.push({ x0: x + 40, x1: x + 40 + w, y: B + 8 });
+      water.push({ x0: x + 40, x1: x + 40 + w, y: B + 8, kind: D.liquid });
       setGround(x + 40 + w, x + w + 90, B);
       if (r() < 0.7) plat({ x0: x + 40 + w / 2 - 34, x1: x + 40 + w / 2 + 34, y: B - 70 }, 1);
       plant(x + 18, B, PLANTS, 26);
@@ -307,5 +317,7 @@ export function generateJungle(seed: number, width: number, chestTier = 1): Terr
   setGround(x, width, B);
   plant(width - 200, B, PLANTS, 26);
   plant(160, B, FLOWERS, 22);
-  return { ground, platforms, ladders, water, decor, chests, canopy: true };
+  // palmeiras e pinheiros são altos: ficam só no chão
+  for (const d of decor) if (d.name === 'o_palm' || d.name === 'o_pine_snow' || d.name === 'o_tree_pink') d.h = 54;
+  return { ground, platforms, ladders, water, decor, chests, canopy: D.canopy };
 }

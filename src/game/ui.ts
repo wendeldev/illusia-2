@@ -5,6 +5,8 @@ import { drawFit, drawSprite, drawSpriteH, drawSub, frameSize, hasSprite, sprite
 import { glow } from './art/scene3d';
 import { drawDollIdle } from './art/layers';
 import { PASS } from '../data/pass';
+import type { Goal } from '../data/goals';
+import { goalsOf, goalValue, isClaimed, isReady, readyCount, scaledReward, type GoalKind } from './goals';
 import { CLASS_WEAPON, RARITY_COLORS, RARITY_NAMES, SET_NAMES, SET_OF, SHOP_CATEGORIES, STARTER_WEAPON, STARTER_WEAPONS, WEAPON_KINDS, setFor, usableBy } from '../data/gear';
 import { gearScore } from './loot';
 import { DIFFICULTIES, EVENT_PHASES, MYTHIC_BOSSES, rewardRarity, TICKET_OF, type MythicBoss } from '../data/mythic';
@@ -47,6 +49,8 @@ export interface GameApi {
   startEvent(bossKey: string, diff: number): void;
   passState(id: string): 'claimed' | 'ready' | 'level' | 'gems';
   claimPass(id: string): void;
+  claimGoal(goal: Goal, kind: GoalKind): void;
+  startTower(floor: number): void;
   unequip(slot: Slot): void;
   sell(itemId: string): void;
   sellValue(itemId: string): { gold: number; gems: number };
@@ -69,7 +73,8 @@ type Modal =
   | { kind: 'menu'; sel: number; scroll: number }
   | { kind: 'map'; region: number; sel: number }
   | { kind: 'dead' }
-  | { kind: 'title'; t: number };
+  | { kind: 'title'; t: number }
+  | { kind: 'goals'; tab: number; scroll: number };
 
 interface Region {
   x: number;
@@ -219,6 +224,8 @@ export class Ui {
   }
 
   /** Tela de escolha de classe. `first` = primeiro jogo (não dá para fechar sem escolher). */
+  isTitle(): boolean { return this.modal?.kind === 'title'; }
+
   /** Tela de título (abertura do jogo). */
   openTitle(): void {
     this.modal = { kind: 'title', t: 0 };
@@ -245,12 +252,17 @@ export class Ui {
 
   openBag(tab = 0): void {
     this.modal = { kind: 'bag', tab, sel: null, filter: 0, page: 0, sort: 0 };
-    this.game.sfx.play('ui');
+    this.game.sfx.play('open');
   }
 
   openEvents(): void {
     this.modal = { kind: 'events', sel: 0, diff: 0 };
     this.game.sfx.play('ui');
+  }
+
+  openGoals(tab = 0): void {
+    this.modal = { kind: 'goals', tab, scroll: 0 };
+    this.game.sfx.play('open');
   }
 
   openPass(): void {
@@ -263,6 +275,7 @@ export class Ui {
   }
 
   close(): void {
+    if (this.modal && this.modal.kind !== 'title' && this.modal.kind !== 'dead') this.game.sfx.play('close');
     this.modal = null;
   }
 
@@ -281,6 +294,7 @@ export class Ui {
     if (!this.modal && input.consume('bag')) this.openBag();
     if (!this.modal && input.consume('events')) this.openEvents();
     if (!this.modal && input.consume('pass')) this.openPass();
+    if (!this.modal && input.consume('goals')) this.openGoals();
     input.buttonsEnabled = !this.modal;
     const m = this.modal;
     if (!m) return false;
@@ -335,6 +349,13 @@ export class Ui {
       case 'bag':
         if (left) m.tab = (m.tab + 4) % 5;
         if (right) m.tab = (m.tab + 1) % 5;
+        if (back) this.close();
+        break;
+      case 'goals':
+        if (left) { m.tab = (m.tab + 3) % 4; m.scroll = 0; }
+        if (right) { m.tab = (m.tab + 1) % 4; m.scroll = 0; }
+        if (up) m.scroll = Math.max(0, m.scroll - 1);
+        if (down) m.scroll++;
         if (back) this.close();
         break;
       case 'pass':
@@ -418,10 +439,11 @@ export class Ui {
     if (this.modal?.kind === 'title') { this.drawTitle(ctx, this.modal); this.drawFade(ctx, dt); return; }
     this.drawHud(ctx);
     this.drawIntro(ctx, dt);
+    this.drawBossIntro(ctx);
     if (!this.modal) this.drawControls(ctx);
     this.toasts.forEach((t, i) => {
       ctx.globalAlpha = Math.min(1, t.life * 2);
-      text(ctx, t.text, VIEW_W / 2, 132 + i * 18, { size: 13, align: 'center', color: '#ffe9a8' });
+      text(ctx, t.text, VIEW_W / 2, 158 + i * 18, { size: 13, align: 'center', color: '#ffe9a8' });
       ctx.globalAlpha = 1;
     });
     const m = this.modal;
@@ -439,6 +461,7 @@ export class Ui {
       case 'bag': return this.drawBag(ctx, m);
       case 'reward': return this.drawReward(ctx, m);
       case 'pass': return this.drawPass(ctx, m);
+      case 'goals': return this.drawGoals(ctx, m);
       case 'arena': return this.drawArena(ctx);
       case 'events': return this.drawEvents(ctx, m);
       case 'result': return this.drawResult(ctx, m);
@@ -500,7 +523,9 @@ export class Ui {
     }
     // botão de Eventos (chefes Lendários e Míticos)
     if (!this.modal && !world.stage.id.startsWith('ev_')) {
-      const ex = VIEW_W - 26, ey = 176;
+      // no celular: em linha no alto, à esquerda das poções (a coluna da direita é dos botões de poder)
+      const touch = this.input.touchMode;
+      const ex = touch ? VIEW_W - 164 : VIEW_W - 26, ey = touch ? 70 : 176;
       const pulse = 0.5 + Math.sin(performance.now() / 300) * 0.2;
       glow(ctx, ex, ey, 24, '#ff6a6a', pulse * 0.5);
       ctx.globalAlpha = 0.7;
@@ -515,7 +540,7 @@ export class Ui {
       text(ctx, 'Eventos', ex, ey + 24, { size: 8, align: 'center', color: '#ffd36b' });
       this.regions.push({ x: ex - 20, y: ey - 20, w: 40, h: 50, fn: () => this.openEvents() });
       // botão do Passe de Batalha (brilha quando há recompensa para resgatar)
-      const px = ex, py = ey + 56;
+      const px = touch ? ex + 46 : ex, py = touch ? ey : ey + 56;
       const ready = PASS.some((r) => this.game.passState(r.id) === 'ready');
       if (ready) glow(ctx, px, py, 24, '#ffd36b', pulse * 0.6);
       ctx.globalAlpha = 0.7;
@@ -529,6 +554,19 @@ export class Ui {
       if (ready) { circle(ctx, px + 12, py - 12, 5, '#e0524f'); text(ctx, '!', px + 12, py - 12, { size: 8, align: 'center', outline: false }); }
       text(ctx, 'Passe', px, py + 24, { size: 8, align: 'center', color: '#ffd36b' });
       this.regions.push({ x: px - 20, y: py - 20, w: 40, h: 50, fn: () => this.openPass() });
+      // botão de Metas (missões, conquistas e Torre)
+      const gx = touch ? px + 46 : px, gy = touch ? py : py + 56;
+      const gready = readyCount(this.game.progress);
+      if (gready) glow(ctx, gx, gy, 24, '#9ff0a0', pulse * 0.6);
+      ctx.globalAlpha = 0.7;
+      circle(ctx, gx, gy, 16, '#1a3020');
+      ctx.globalAlpha = 1;
+      text(ctx, '🏆', gx, gy + 1, { size: 15, align: 'center', outline: false });
+      ctx.strokeStyle = '#9ff0a0';
+      ctx.beginPath(); ctx.arc(gx, gy, 16, 0, Math.PI * 2); ctx.stroke();
+      if (gready) { circle(ctx, gx + 12, gy - 12, 6, '#e0524f'); text(ctx, `${gready}`, gx + 12, gy - 12, { size: 8, align: 'center', outline: false }); }
+      text(ctx, 'Metas', gx, gy + 24, { size: 8, align: 'center', color: '#ffd36b' });
+      this.regions.push({ x: gx - 20, y: gy - 20, w: 40, h: 50, fn: () => this.openGoals() });
     }
     const run = this.game.eventRun;
     if (run && world.stage.id.startsWith('ev_')) {
@@ -572,7 +610,15 @@ export class Ui {
     const boss = world.boss;
     if (boss) {
       text(ctx, `☠ ${boss.def.name} · Nv ${boss.level}${boss.enraged ? ' (furioso!)' : ''}`, VIEW_W / 2, 34, { size: 11, align: 'center', color: boss.enraged ? '#ff6b6b' : '#ffb3c4' });
-      fancyBar(ctx, VIEW_W / 2 - 140, 42, 280, 9, boss.hp / boss.maxHp, boss.enraged ? '#ff5a3a' : '#ff6a9a', boss.enraged ? '#a01010' : '#8a1a4a');
+      // barra em 3 fases: cada terço muda de cor; marcas nos 66% e 33%
+      const r = boss.hp / boss.maxHp;
+      const ph = r > 0.66 ? 0 : r > 0.33 ? 1 : 2;
+      const cols: [string, string][] = [['#ff6a9a', '#8a1a4a'], ['#ffa040', '#a04a10'], ['#ff4a3a', '#8a0a0a']];
+      const bx = VIEW_W / 2 - 150, bw = 300;
+      fancyBar(ctx, bx, 42, bw, 11, r, cols[ph][0], cols[ph][1]);
+      ctx.fillStyle = '#ffd36b';
+      for (const k of [0.33, 0.66]) { ctx.fillRect(bx + bw * k - 1, 39, 2, 17); }
+      text(ctx, ['I', 'II', 'III'][ph], bx + bw + 12, 47, { size: 10, align: 'center', color: cols[ph][0] });
     }
 
     // botão de menu também clicável com mouse
@@ -591,82 +637,129 @@ export class Ui {
       const age = world.elapsed;
       if (age > 12) return;
       ctx.globalAlpha = Math.min(1, (12 - age) / 2);
-      text(ctx, 'Andar: A/D · Pular: Espaço · Escada: W/S · Atacar: J · Poderes: K L I O · Falar: E · Menu: M · Bolsa: G · Eventos: N · Passe: P', VIEW_W / 2, VIEW_H - 10,
+      text(ctx, 'A/D andar · Espaço pular · W/S escada · J atacar · K L I O poderes · E falar · M menu · G bolsa · N eventos · P passe · T metas', VIEW_W / 2, VIEW_H - 10,
         { size: 10, align: 'center', color: 'rgba(255,255,255,0.85)' });
       ctx.globalAlpha = 1;
       return;
     }
     const j = input.joystick;
     const jx = j?.ox ?? 90, jy = j?.oy ?? 290;
-    ctx.globalAlpha = j ? 0.5 : 0.22;
-    circle(ctx, jx, jy, 40, '#000');
-    circle(ctx, j?.x ?? jx, j?.y ?? jy, 18, '#fff');
-    ctx.globalAlpha = 1;
+    const now = performance.now() / 1000;
+    // direcional: base com aro dourado e marcações, bolinha com brilho
+    ctx.save();
+    ctx.globalAlpha = j ? 0.85 : 0.45;
+    const bg = ctx.createRadialGradient(jx, jy, 8, jx, jy, 42);
+    bg.addColorStop(0, 'rgba(40,30,60,0.55)'); bg.addColorStop(1, 'rgba(14,10,22,0.8)');
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.arc(jx, jy, 42, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#6b4a1c'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.strokeStyle = '#e0b04f'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#e0b04f';
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 2;
+      ctx.save(); ctx.translate(jx + Math.cos(a) * 33, jy + Math.sin(a) * 33); ctx.rotate(a + Math.PI / 2);
+      ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(4, 2); ctx.lineTo(-4, 2); ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+    const tx = j?.x ?? jx, ty = j?.y ?? jy;
+    const tg = ctx.createRadialGradient(tx - 5, ty - 6, 2, tx, ty, 19);
+    tg.addColorStop(0, '#fff4d0'); tg.addColorStop(0.5, '#e0b04f'); tg.addColorStop(1, '#7a4a14');
+    ctx.fillStyle = tg;
+    ctx.beginPath(); ctx.arc(tx, ty, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#3a2a10'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.restore();
+
+    const ring = (b: TouchButton, color: string, pressed: boolean) => {
+      // aro dourado duplo; apertado: brilho e aro mais claro
+      if (pressed) glow(ctx, b.x, b.y, b.r * 1.6, '#ffd36b', 0.45);
+      ctx.strokeStyle = '#3a2a10'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = pressed ? '#fff4d0' : color; ctx.lineWidth = 2; ctx.stroke();
+    };
+    const disc = (b: TouchButton, alpha: number) => {
+      const g = ctx.createRadialGradient(b.x - b.r * 0.3, b.y - b.r * 0.4, 1, b.x, b.y, b.r);
+      g.addColorStop(0, '#3e2f60'); g.addColorStop(1, '#120d1c');
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+      // reflexo no topo
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.beginPath(); ctx.ellipse(b.x, b.y - b.r * 0.45, b.r * 0.7, b.r * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    };
 
     const slots = slotSkills(progress);
-    for (const b of BUTTONS) {
-      if (b.action === 'menu') continue;
+    for (const b0 of BUTTONS) {
+      if (b0.action === 'menu') continue;
+      const pressed = input.held(b0.action);
+      // apertado: o botão afunda um pouco
+      const b = pressed ? { ...b0, r: b0.r * 0.9 } : b0;
       if (b.action === 'potHp' || b.action === 'potMp' || b.action === 'bag') {
         const id = b.action === 'bag' ? '' : this.bestPotion(b.action === 'potHp' ? 'hp' : 'mp');
         const n = id ? progress.bag[id] ?? 0 : 0;
-        ctx.globalAlpha = 0.6;
-        circle(ctx, b.x, b.y, b.r, '#14101c');
+        disc(b, 0.75);
         ctx.globalAlpha = n || b.action === 'bag' ? 1 : 0.35;
         drawSpriteH(ctx, b.action === 'bag' ? 'it_st_bag' : 'it_' + (id || (b.action === 'potHp' ? 'pot_hp' : 'pot_mp')), b.x, b.y + b.r * 0.8, b.r * 1.6);
         ctx.globalAlpha = 1;
-        if (b.action !== 'bag') text(ctx, `${n}`, b.x + b.r * 0.7, b.y + b.r * 0.7, { size: 8, align: 'center' });
-        ctx.strokeStyle = '#e0b04f';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-        ctx.stroke();
+        ring(b, '#e0b04f', pressed);
+        if (b.action !== 'bag') {
+          circle(ctx, b.x + b.r * 0.72, b.y + b.r * 0.72, 7, '#7a1c24');
+          text(ctx, `${n}`, b.x + b.r * 0.72, b.y + b.r * 0.72, { size: 8, align: 'center' });
+        }
         continue;
       }
       const skillIdx = b.action.startsWith('skill') ? Number(b.action.slice(5)) - 1 : -1;
       const skill = skillIdx >= 0 ? slots[skillIdx] : null;
       if (skillIdx >= 0 && !skill) continue;
       const active = b.action !== 'interact' || !!world.nearby();
-      // botão estilo "ícone com moldura dourada"
-      ctx.globalAlpha = active ? 0.62 : 0.28;
-      circle(ctx, b.x, b.y, b.r, '#14101c');
-      ctx.globalAlpha = 1;
+      disc(b, active ? 0.8 : 0.35);
       if (skill && hasSprite(skill.icon) && progress.level >= skill.unlockLevel) {
         const sz = b.r * 1.62;
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, b.r - 1.5, 0, Math.PI * 2);
-        ctx.clip();
-        drawSpriteH(ctx, skill.icon, b.x, b.y + sz / 2, sz);
         const cd = world.player.cooldowns[skill.id] ?? 0;
         const noMp = world.player.mp < skill.mpCost;
+        ctx.save();
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r - 1.5, 0, Math.PI * 2); ctx.clip();
+        drawSpriteH(ctx, skill.icon, b.x, b.y + sz / 2, sz);
         if (cd > 0 || noMp) {
-          ctx.fillStyle = noMp && cd <= 0 ? 'rgba(20,30,80,0.55)' : 'rgba(0,0,0,0.62)';
+          // escurece a parte que falta carregar (gira como um relógio)
+          ctx.fillStyle = noMp && cd <= 0 ? 'rgba(20,30,80,0.6)' : 'rgba(0,0,0,0.66)';
           ctx.beginPath();
           ctx.moveTo(b.x, b.y);
-          ctx.arc(b.x, b.y, b.r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (cd > 0 ? cd / skill.cooldown : 1));
+          ctx.arc(b.x, b.y, b.r, -Math.PI / 2 + Math.PI * 2 * (cd > 0 ? 1 - cd / skill.cooldown : 0), Math.PI * 1.5);
           ctx.fill();
         }
         ctx.restore();
-        if ((world.player.cooldowns[skill.id] ?? 0) > 0) text(ctx, `${Math.ceil(world.player.cooldowns[skill.id])}`, b.x, b.y, { size: 12, align: 'center' });
-        text(ctx, `${skill.mpCost}`, b.x + b.r * 0.62, b.y + b.r * 0.72, { size: 7, align: 'center', color: '#9cc4ff' });
+        // aro de recarga: enche em azul até ficar pronto; pronto = aro dourado pulsando
+        if (cd > 0) {
+          ctx.strokeStyle = '#3a2a10'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = '#6ab8ff'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(b.x, b.y, b.r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - cd / skill.cooldown)); ctx.stroke();
+          text(ctx, cd >= 1 ? `${Math.ceil(cd)}` : cd.toFixed(1), b.x, b.y, { size: 13, align: 'center', color: '#ffffff' });
+        } else {
+          if (!noMp) glow(ctx, b.x, b.y, b.r * 1.25, '#ffd36b', 0.12 + Math.sin(now * 4 + skillIdx) * 0.06);
+          ring(b, noMp ? '#6a7090' : '#e0b04f', pressed);
+        }
+        ctx.fillStyle = 'rgba(10,20,50,0.85)';
+        ctx.fillRect(b.x + b.r * 0.28, b.y + b.r * 0.52, 16, 10);
+        text(ctx, `${skill.mpCost}`, b.x + b.r * 0.28 + 8, b.y + b.r * 0.52 + 5, { size: 7, align: 'center', color: noMp ? '#ff8a8a' : '#9cc4ff' });
+        continue;
       } else if (skill) {
-        if (progress.level < skill.unlockLevel) text(ctx, `Nv${skill.unlockLevel}`, b.x, b.y, { size: 9, align: 'center', color: '#aaa' });
+        if (progress.level < skill.unlockLevel) text(ctx, `🔒 ${skill.unlockLevel}`, b.x, b.y, { size: 9, align: 'center', color: '#aaa' });
         else {
           text(ctx, skill.name.split(' ')[0], b.x, b.y - 4, { size: 8, align: 'center' });
           text(ctx, `${skill.mpCost} MP`, b.x, b.y + 7, { size: 7, align: 'center', color: '#9cc4ff' });
         }
       } else {
-        text(ctx, b.label, b.x, b.y + 1, { size: b.r * 0.9, align: 'center', color: '#ffe9a8' });
+        // ataque com a espada desenhada; pular e falar com o texto
+        if (b.action === 'attack') {
+          ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(-Math.PI / 4);
+          ctx.fillStyle = '#e8eef8'; ctx.fillRect(-2.5, -b.r * 0.62, 5, b.r * 0.9);
+          ctx.beginPath(); ctx.moveTo(-2.5, -b.r * 0.62); ctx.lineTo(0, -b.r * 0.78); ctx.lineTo(2.5, -b.r * 0.62); ctx.fill();
+          ctx.fillStyle = '#e0b04f'; ctx.fillRect(-8, b.r * 0.26, 16, 4);
+          ctx.fillStyle = '#7a4a24'; ctx.fillRect(-2, b.r * 0.3, 4, b.r * 0.32);
+          ctx.restore();
+        } else text(ctx, b.label, b.x, b.y + 1, { size: b.r * 0.9, align: 'center', color: '#ffe9a8' });
       }
-      // moldura dourada
-      ctx.strokeStyle = '#3a2a10';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = skill ? '#e0b04f' : 'rgba(224,176,79,0.85)';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      ring(b, '#e0b04f', pressed);
     }
   }
 
@@ -682,10 +775,43 @@ export class Ui {
     this.fade = Math.max(0, this.fade - dt * 2.2);
   }
 
+  /** Entrada do chefe: faixas de cinema, nome enorme e brilho na cor do chefe. */
+  private drawBossIntro(ctx: CanvasRenderingContext2D): void {
+    const b = this.game.world.bossIntro;
+    if (!b) return;
+    const t = b.t;
+    const inK = Math.min(1, t * 3), outK = Math.min(1, (2.6 - t) * 2.5);
+    const k = Math.min(inK, outK);
+    const bar = 46 * k;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, VIEW_W, bar);
+    ctx.fillRect(0, VIEW_H - bar, VIEW_W, bar);
+    ctx.save();
+    ctx.globalAlpha = k;
+    const cy = VIEW_H * 0.42;
+    const g = ctx.createLinearGradient(0, 0, VIEW_W, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.3, 'rgba(20,0,10,0.7)'); g.addColorStop(0.7, 'rgba(20,0,10,0.7)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, cy - 34, VIEW_W, 72);
+    glow(ctx, VIEW_W / 2, cy, 160, b.color, 0.25);
+    ctx.fillStyle = b.color;
+    ctx.fillRect(VIEW_W * 0.15, cy - 34, VIEW_W * 0.7, 1.5);
+    ctx.fillRect(VIEW_W * 0.15, cy + 37, VIEW_W * 0.7, 1.5);
+    const slide = (1 - inK) * 60;
+    text(ctx, `⚠ ${b.sub} ⚠`, VIEW_W / 2 - slide, cy - 20, { size: 11, align: 'center', color: b.color });
+    const sc = 1 + Math.max(0, 0.3 - t) * 2;
+    ctx.translate(VIEW_W / 2 + slide, cy + 8);
+    ctx.scale(sc, sc);
+    text(ctx, b.name.toUpperCase(), 2, 2, { size: 26, align: 'center', color: '#1a0008' });
+    text(ctx, b.name.toUpperCase(), 0, 0, { size: 26, align: 'center', color: '#ffffff' });
+    ctx.restore();
+  }
+
   /** Nome da fase em destaque por alguns segundos ao entrar. */
   private drawIntro(ctx: CanvasRenderingContext2D, dt: number): void {
     const s = this.stageIntro;
     if (!s) return;
+    if (this.game.world.bossIntro) { this.stageIntro = null; return; }
     s.t += dt;
     if (s.t > 3.2) { this.stageIntro = null; return; }
     const a = Math.min(1, s.t * 3, (3.2 - s.t) * 2);
@@ -1330,6 +1456,99 @@ export class Ui {
   }
 
   /** Eventos: escolher o chefe Lendário/Mítico, a dificuldade e ver a recompensa. */
+  /** Metas: missões diárias, semanais, conquistas e a Torre. */
+  private drawGoals(ctx: CanvasRenderingContext2D, m: Extract<Modal, { kind: 'goals' }>): void {
+    const { progress } = this.game;
+    const x = 12, y = 8, w = VIEW_W - 24, h = VIEW_H - 16;
+    this.panel(ctx, x, y, w, h, '🏆 Metas');
+    const kinds: GoalKind[] = ['daily', 'weekly', 'ach'];
+    const ready = kinds.map((k) => goalsOf(k).filter((g) => isReady(progress, g, k)).length);
+    const names = ['Diárias', 'Semanais', 'Conquistas', 'Torre'];
+    this.tabs(ctx, x + 10, y + 38, names.map((n, i) => (i < 3 && ready[i] ? `${n} (${ready[i]})` : n)), m.tab, (i) => { m.tab = i; m.scroll = 0; });
+    const top = y + 66;
+    if (m.tab === 3) return this.drawTowerTab(ctx, x, top, w, h - 66);
+    const kind = kinds[m.tab];
+    if (kind !== 'ach') {
+      // tempo até renovar
+      const now = new Date();
+      const end = kind === 'daily'
+        ? new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+        : new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7 - ((now.getDay() + 6) % 7));
+      const left = Math.max(0, end.getTime() - now.getTime()) / 3600000;
+      text(ctx, `Renova em ${left >= 24 ? `${Math.floor(left / 24)}d ${Math.floor(left % 24)}h` : `${Math.floor(left)}h ${Math.floor((left * 60) % 60)}min`}`, x + w - 14, y + 48, { size: 9, align: 'right', color: '#aab4cc', bold: false });
+    }
+    // conquistas: as prontas primeiro, depois em andamento, por último as resgatadas
+    let list = goalsOf(kind);
+    if (kind === 'ach') {
+      const rank = (g: Goal) => (isReady(progress, g, kind) ? 0 : isClaimed(progress, g, kind) ? 2 : 1);
+      list = [...list].sort((a, b) => rank(a) - rank(b));
+    }
+    const rowH = 40, rows = Math.floor((h - 76) / rowH);
+    m.scroll = Math.max(0, Math.min(Math.max(0, list.length - rows), m.scroll));
+    const sm = { sel: 0, scroll: m.scroll };
+    this.scrollList(ctx, sm, list.length, rows, x + w - 28, top, rows * rowH);
+    m.scroll = sm.scroll;
+    list.slice(m.scroll, m.scroll + rows).forEach((g, k) => {
+      const ry = top + k * rowH, rx = x + 10, rw = w - 46;
+      const val = Math.min(g.target, Math.max(0, goalValue(progress, g, kind)));
+      const done = isClaimed(progress, g, kind), rdy = isReady(progress, g, kind);
+      const bg = ctx.createLinearGradient(rx, 0, rx + rw, 0);
+      bg.addColorStop(0, rdy ? 'rgba(90,70,20,0.85)' : 'rgba(36,30,54,0.85)'); bg.addColorStop(1, 'rgba(20,16,32,0.85)');
+      ctx.fillStyle = bg;
+      ctx.fillRect(rx, ry, rw, rowH - 4);
+      ctx.strokeStyle = rdy ? '#ffd36b' : '#4a3a5a'; ctx.lineWidth = 1; ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rowH - 5);
+      // medalha
+      const mx = rx + 18, my = ry + (rowH - 4) / 2;
+      circle(ctx, mx, my, 12, done ? '#3a6a3a' : rdy ? '#e0b04f' : '#3a2f50');
+      text(ctx, done ? '✓' : kind === 'ach' ? '🏆' : kind === 'weekly' ? '★' : '☀', mx, my + 1, { size: 11, align: 'center', color: '#ffffff' });
+      text(ctx, g.name, rx + 38, ry + 10, { size: 10, color: done ? '#8a93a8' : '#ffe9a8' });
+      text(ctx, g.desc, rx + 38, ry + 23, { size: 8, color: '#c8ccdc', bold: false, outline: false });
+      // barra
+      const bx = rx + 200, bw = Math.max(60, rw - 200 - 190);
+      fancyBar(ctx, bx, ry + 13, bw, 8, val / g.target, '#8fe07a', '#2f7a3f');
+      text(ctx, `${Math.floor(val).toLocaleString('pt-BR')} / ${g.target.toLocaleString('pt-BR')}`, bx + bw / 2, ry + 28, { size: 7, align: 'center', bold: false });
+      // recompensa
+      const r = scaledReward(progress, g, kind);
+      const parts = [r.gold ? `${r.gold.toLocaleString('pt-BR')} G` : '', r.gems ? `${r.gems} 💎` : '', ...(r.bag ?? []).map(([id, n]) => `${n}× ${bagItem(id)?.name ?? id}`)].filter(Boolean);
+      text(ctx, parts.join(' · '), bx + bw + 10, ry + 18, { size: 8, color: '#ffd36b', bold: false });
+      // botão
+      const btw = 66, btx = rx + rw - btw - 6, bty = ry + 7, bth = rowH - 18;
+      ctx.fillStyle = done ? '#24402a' : rdy ? '#a07818' : '#2a2f40';
+      ctx.fillRect(btx, bty, btw, bth);
+      if (rdy) { ctx.strokeStyle = '#fff0b0'; ctx.strokeRect(btx + 0.5, bty + 0.5, btw - 1, bth - 1); }
+      text(ctx, done ? '✓ Feito' : rdy ? 'Resgatar' : `${Math.floor((val / g.target) * 100)}%`, btx + btw / 2, bty + bth / 2, { size: 9, align: 'center', color: done ? '#8fe07a' : '#ffffff', outline: false });
+      if (rdy) this.regions.push({ x: btx - 4, y: ry, w: btw + 8, h: rowH - 4, fn: () => this.game.claimGoal(g, kind) });
+    });
+  }
+
+  /** Aba da Torre: melhor andar e entrar no próximo. */
+  private drawTowerTab(ctx: CanvasRenderingContext2D, x: number, top: number, w: number, h: number): void {
+    const { progress } = this.game;
+    const best = progress.towerBest ?? 0;
+    const next = best + 1;
+    const cx = x + w / 2;
+    glow(ctx, cx, top + 70, 90, '#c49bff', 0.18);
+    ctx.fillStyle = '#e0b04f';
+    ctx.beginPath(); ctx.moveTo(cx, top + 2); ctx.lineTo(cx + 14, top + 12); ctx.lineTo(cx - 14, top + 12); ctx.closePath(); ctx.fill();
+    // torre desenhada com os andares
+    for (let k = 0; k < 6; k++) {
+      const fw = 120 - k * 12, fy = top + 112 - k * 20;
+      ctx.fillStyle = k === 0 ? '#3a2f50' : '#2a2340';
+      ctx.fillRect(cx - fw / 2, fy, fw, 20);
+      ctx.strokeStyle = '#e0b04f'; ctx.lineWidth = 1; ctx.strokeRect(cx - fw / 2 + 0.5, fy + 0.5, fw - 1, 19);
+      text(ctx, `${next + k}`, cx, fy + 10, { size: 9, align: 'center', color: k === 0 ? '#ffd36b' : '#aab4cc', outline: false });
+    }
+    text(ctx, 'Torre Infinita', cx, top + 152, { size: 18, align: 'center', color: '#ffe9a8' });
+    text(ctx, `Melhor andar: ${best}`, cx, top + 172, { size: 11, align: 'center', color: '#c49bff' });
+    text(ctx, 'Cada andar: uma onda forte e um chefe a cada 5 andares. Os monstros sobem de nível a cada andar.', cx, top + 190, { size: 8, align: 'center', color: '#c8ccdc', bold: false });
+    text(ctx, 'Vença para subir; perder volta à vila, mas o recorde fica salvo.', cx, top + 202, { size: 8, align: 'center', color: '#c8ccdc', bold: false });
+    const bw = 200, bx = cx - bw / 2, by = top + Math.min(h - 46, 216);
+    ctx.fillStyle = '#5a2f90'; ctx.fillRect(bx, by, bw, 30);
+    ctx.strokeStyle = '#ffd36b'; ctx.lineWidth = 1.5; ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, 29);
+    text(ctx, `Subir para o andar ${next} ▶`, cx, by + 15, { size: 12, align: 'center' });
+    this.regions.push({ x: bx, y: by, w: bw, h: 30, fn: () => this.game.startTower(next) });
+  }
+
   /** Passe de batalha: grátis (azul) à esquerda e com gemas (dourado) à direita, por nível. */
   private drawPass(ctx: CanvasRenderingContext2D, m: Extract<Modal, { kind: 'pass' }>): void {
     const { progress } = this.game;

@@ -1,6 +1,7 @@
 import { ENEMIES, getClass, getEnemy, getItem, getStage, START_STAGE, type QuestDef } from '../data';
 import { bagItem, keyFor } from '../data/items';
-import { generateTerrain } from './terrain';
+import { generateJungle, generateTerrain } from './terrain';
+import { REGIONS } from '../data/campaign';
 import { DIFFICULTIES, EVENT_PHASES, EVENT_TIME, MYTHIC_BOSSES, TICKET_OF, bossId, minionId, rewardRarity, type MythicBoss } from '../data/mythic';
 import { RARITY_NAMES, SET_NAMES, SET_OF, STARTER_WEAPONS, WEAPON_KINDS, setFor, usableBy, weaponKindOf } from '../data/gear';
 import { autoEquip, gearScore, rollChest, type Drop } from './loot';
@@ -12,6 +13,8 @@ import { WORLD_ZOOM, worldView } from '../engine/view';
 import { Music } from '../engine/music';
 import { QuestBook, rewardText } from './quests';
 import { starBits, type StageResult } from './stars';
+import { addStat, isReady, markClaimed, refreshPeriods, scaledReward, type GoalKind } from './goals';
+import type { Goal, StatKey } from '../data/goals';
 import { fitWeapon, loadProgress, saveProgress, type Progress } from './progress';
 import { PASS } from '../data/pass';
 import { CLASS_WEAPON } from '../data/gear';
@@ -35,6 +38,7 @@ export class Game implements GameApi {
     openNpc: (npc) => this.ui.openNpc(npc),
     changeStage: (id) => {
       if (id === '@evnext') { this.nextEventPhase(); return; }
+      if (id === '@tower') { this.startTower((this.progress.towerBest ?? 0) + 1); return; }
       const p = this.world.player;
       this.pendingStage = { id, keep: { hp: p.hp, mp: p.mp } };
     },
@@ -49,13 +53,17 @@ export class Game implements GameApi {
     vibrate: (ms) => { if (!this.sfx.muted) vibrate(ms); },
     killed: (def) => this.questsReady(this.quests.onKill(def, this.world.stage.region)),
     stageCleared: (id) => {
-      if (id === 'arena') this.arenaReward();
+      if (id !== 'arena' && id !== 'tower' && !id.startsWith('ev_')) this.stat('stages');
+      if (this.world.damageTaken <= 0) this.stat('nodmg');
+      if (id === 'tower') this.towerCleared();
+      else if (id === 'arena') this.arenaReward();
       else if (id.startsWith('ev_')) this.eventPhaseCleared();
       else this.questsReady(this.quests.onClear(id));
     },
     questMark: (npcId) => this.quests.mark(npcId),
     stageResult: (r) => this.recordStars(r),
     pickup: (d) => { this.applyDrop(d, true); },
+    stat: (key, n) => this.stat(key, n),
   };
 
   /** Guarda um drop no progresso. Retorna o texto para a tela de recompensa. */
@@ -64,6 +72,7 @@ export class Game implements GameApi {
     switch (d.kind) {
       case 'gold':
         p.gold += d.amount;
+        this.stat('gold', d.amount);
         return { icon: 'it_coins', label: `${d.amount} G` };
       case 'gems':
         p.gems += d.amount;
@@ -95,6 +104,7 @@ export class Game implements GameApi {
           return { icon, label: `${e.name} (repetido: +${g} G)` };
         }
         p.owned.push(d.id);
+        if (d.id.startsWith('cs_')) this.stat('costumes', p.owned.filter((id) => id.startsWith('cs_')).length);
         const equipped = autoEquip(p, d.id);
         this.world.refreshStats();
         if (toast) this.ui.toast(equipped ? `Equipado: ${e.name}!` : `Obtido: ${e.name}`);
@@ -120,6 +130,7 @@ export class Game implements GameApi {
         if (!key) { this.ui.toast(`Precisa de chave: ${it.description.replace('Precisa de uma ', '')}`); this.sfx.play('nomp'); return; }
         p.bag[id]--;
         p.bag[key]--;
+        this.stat('chests');
         const got = rollChest(it.tier ?? 0, p.level, p.classId).map((d) => this.applyDrop(d, false));
         this.sfx.play('levelup');
         this.ui.showReward(it.name, got);
@@ -203,6 +214,55 @@ export class Game implements GameApi {
     this.ui.toast(`${getItem(itemId).name} +${c.level + 1}!`);
     this.sfx.play('levelup');
     saveProgress(p);
+  }
+
+  // ── Torre Infinita ──
+
+  private towerFloor = 0;
+
+  /** Andar da Torre: ondas de uma região (gira a cada andar), chefe a cada 5 andares, nível sobe sempre. */
+  startTower(floor: number): void {
+    const p = this.progress;
+    if (this.eventRun) { this.ui.toast('Termine o evento antes'); return; }
+    this.towerFloor = floor;
+    const r = REGIONS[(floor - 1) % REGIONS.length];
+    const width = 1500;
+    const level = Math.round(3 + floor * 1.7);
+    const n = Math.min(9, 3 + Math.floor(floor / 3));
+    const pick = (k: number) => r.roster[(floor + k) % r.roster.length];
+    const waves = [
+      { triggerX: 320, enemies: [{ enemyId: pick(0), count: Math.ceil(n / 2) }, { enemyId: pick(1), count: Math.floor(n / 2) }] },
+      { triggerX: 820, enemies: [{ enemyId: pick(2), count: Math.ceil(n / 2) }, { enemyId: pick(0), count: Math.floor(n / 2) }] },
+    ];
+    if (floor % 5 === 0) waves.push({ triggerX: 1100, enemies: [{ enemyId: floor % 10 === 0 ? r.boss : r.elite, count: 1 }] });
+    const stage: StageDef = {
+      id: 'tower', name: `Torre Infinita · Andar ${floor}`, width, depth: 150, theme: r.theme,
+      terrain: r.theme === 'cave' || r.theme === 'castle' ? generateTerrain(900 + floor, width, 0.8) : generateJungle(900 + floor, width, 1 + Math.min(3, Math.floor(floor / 10)), r.theme),
+      level, power: 1 + (level - 1) * 0.105, mood: floor % 3 === 2 ? 'dusk' : floor % 3 === 0 ? 'night' : 'day',
+      spawn: { x: 90, y: 75 }, npcs: [],
+      portals: [
+        { x: 40, y: 75, to: 'lumen', label: 'Desistir (voltar à vila)' },
+        { x: width - 60, y: 75, to: '@tower', label: `Subir para o andar ${floor + 1}`, requiresClear: true },
+      ],
+      waves,
+    };
+    this.ui.close();
+    const pl = this.world.player;
+    this.pendingStage = { id: 'tower', keep: { hp: pl.maxHp, mp: pl.maxMp }, stage };
+    saveProgress(p);
+  }
+
+  private towerCleared(): void {
+    const p = this.progress, f = this.towerFloor;
+    const first = f > (p.towerBest ?? 0);
+    p.towerBest = Math.max(p.towerBest ?? 0, f);
+    this.stat('tower_floors');
+    this.stat('tower_max', p.towerBest);
+    const got = [this.applyDrop({ kind: 'gold', amount: Math.round((150 + f * 60) * (first ? 2 : 1)) }, false)];
+    if (first) got.push(this.applyDrop({ kind: 'gems', amount: 2 + Math.floor(f / 5) * 3, icon: 'gem_purple' }, false));
+    if (first && f % 10 === 0) got.push(this.applyDrop({ kind: 'bag', id: 'tk_legend', n: 1 }, false));
+    saveProgress(p);
+    this.ui.showReward(`Andar ${f} vencido!${first ? ' Novo recorde!' : ''} Use o portal para subir.`, got);
   }
 
   // ── arena dos chefes (tíquetes) ──
@@ -291,6 +351,7 @@ export class Game implements GameApi {
     if (!run) return;
     if (run.phase < EVENT_PHASES) { this.ui.toast(`Fase ${run.phase}/${EVENT_PHASES} vencida! Siga para o portal.`); return; }
     run.done = true;
+    this.stat('events');
     const p = this.progress;
     const { boss, diff } = run;
     const r = rewardRarity(boss.tier, diff);
@@ -338,6 +399,7 @@ export class Game implements GameApi {
     const power = this.world.stage.power ?? 1;
     const bonusGold = newStars.filter(Boolean).length * Math.round(20 * power);
     this.progress.stars[r.stageId] = before | now;
+    if (r.stars.every(Boolean)) this.stat('perfect');
     this.progress.gold += bonusGold;
     saveProgress(this.progress);
     this.ui.showResult({ ...r, newStars, bonusGold });
@@ -353,6 +415,9 @@ export class Game implements GameApi {
   constructor(private input: Input) {
     this.ui = new Ui(this, input);
     this.world = this.makeWorld(START_STAGE);
+    refreshPeriods(this.progress);
+    addStat(this.progress, 'level_max', this.progress.level);
+    addStat(this.progress, 'costumes', this.progress.owned.filter((id) => id.startsWith('cs_')).length);
     // abertura: tela de título (ela leva à escolha da classe no primeiro jogo); ?debug pula direto
     if (!new URLSearchParams(location.search).has('debug')) this.ui.openTitle();
     else if (!this.progress.classId) this.ui.openClasses(true);
@@ -360,6 +425,29 @@ export class Game implements GameApi {
 
   save(): void {
     saveProgress(this.progress);
+  }
+
+  /** Conta uma estatística; quando uma missão/conquista fica pronta, avisa. */
+  stat(key: StatKey, n = 1): void {
+    if (addStat(this.progress, key, n)) {
+      this.ui.toast('🏆 Missão ou conquista completa! Resgate em Metas');
+      this.sfx.play('achieve');
+    }
+  }
+
+  /** Resgata a recompensa de uma missão/conquista. */
+  claimGoal(goal: Goal, kind: GoalKind): void {
+    const p = this.progress;
+    if (!isReady(p, goal, kind)) return;
+    markClaimed(p, goal, kind);
+    const r = scaledReward(p, goal, kind);
+    const got: { icon: string; label: string }[] = [];
+    if (r.gold) got.push(this.applyDrop({ kind: 'gold', amount: r.gold }, false));
+    if (r.gems) got.push(this.applyDrop({ kind: 'gems', amount: r.gems, icon: 'gem_blue' }, false));
+    for (const [id, n] of r.bag ?? []) got.push(this.applyDrop({ kind: 'bag', id, n }, false));
+    this.sfx.play('achieve');
+    saveProgress(p);
+    this.ui.showReward(`${kind === 'ach' ? 'Conquista' : 'Missão'}: ${goal.name}`, got, true);
   }
 
   chooseClass(id: string): void {
@@ -403,7 +491,7 @@ export class Game implements GameApi {
     // saiu do evento (voltou à vila depois de vencer)
     if (run?.done && this.world.stage.id === START_STAGE) this.eventRun = null;
     // música da região; trilha de chefe enquanto houver um vivo
-    this.music.play(this.world.boss ? TRACKS.boss : TRACKS[this.world.stage.theme]);
+    this.music.play(this.ui.isTitle() ? TRACKS.title : this.world.boss ? TRACKS.boss : TRACKS[this.world.stage.theme]);
     if (this.pendingStage) {
       this.world = this.makeWorld(this.pendingStage.id, this.pendingStage.keep, this.pendingStage.stage);
       this.pendingStage = null;
@@ -440,7 +528,7 @@ export class Game implements GameApi {
     if (ok) this.progress.equipped[item.slot] = itemId;
     this.world.refreshStats();
     this.ui.toast(ok ? `Comprado e equipado: ${item.name}` : `Comprado: ${item.name}`);
-    this.sfx.play('coin');
+    this.sfx.play('buy');
     saveProgress(this.progress);
   }
 
@@ -449,7 +537,7 @@ export class Game implements GameApi {
     if (!this.progress.equipped[slot]) return;
     delete this.progress.equipped[slot];
     this.world.refreshStats();
-    this.sfx.play('ui');
+    this.sfx.play('equip');
     saveProgress(this.progress);
   }
 
@@ -487,7 +575,7 @@ export class Game implements GameApi {
     }
     this.progress.equipped[item.slot] = itemId;
     this.world.refreshStats();
-    this.sfx.play('ui');
+    this.sfx.play('equip');
     saveProgress(this.progress);
   }
 

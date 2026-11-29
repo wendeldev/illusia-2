@@ -15,7 +15,17 @@ const FOUR = [0, 4, 8, 12];
 const EIGHTS = [0, 2, 4, 6, 8, 10, 12, 14];
 const OFFBEATS = [2, 6, 10, 14];
 
-export const TRACKS: Record<SceneryTheme | 'boss', TrackDef> = {
+export const TRACKS: Record<SceneryTheme | 'boss' | 'title', TrackDef> = {
+  // tela de título: tema épico e calmo
+  title: {
+    id: 'title', bpm: 84, root: 57, scale: DORIAN, prog: [0, 5, 3, 4, 0, 5, 6, 4],
+    pad: { wave: 'sawtooth', vol: 0.045 },
+    bass: { wave: 'triangle', steps: [0, 8], vol: 0.16 },
+    arp: { wave: 'triangle', steps: EIGHTS, octave: 1, vol: 0.03 },
+    lead: { wave: 'sine', density: 0.45, octave: 1, vol: 0.1, vibrato: true },
+    drums: { kick: [0, 10], snare: [8], hat: [], vol: 0.2 },
+    filter: 2400,
+  },
   village: {
     id: 'village', bpm: 96, root: 60, scale: MAJOR, prog: [0, 3, 4, 0, 5, 3, 1, 4],
     pad: { wave: 'triangle', vol: 0.05 },

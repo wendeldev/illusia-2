@@ -158,6 +158,21 @@ inteiras desenhadas (Camponês, Ovelha, Chifres, Pistoleiro, Guarda da Chama, Pr
 solta um traje que o jogador ainda não tem; com todos, os repetidos viram ouro (e podem ser vendidos na bolsa). Com
 traje, a coroa (halo) não aparece; a espada continua na mão.
 
+## Metas, Torre e combate
+
+- **Metas** (botão 🏆 ou tecla T, `src/data/goals.ts` + `src/game/goals.ts`): 4 missões diárias e 3 semanais sorteadas
+  pelo dia/semana (as mesmas para todos), 22 conquistas permanentes. Tudo é medido por `progress.goals.stats`
+  (abates por tipo, chefes, críticos, combo, fases, 3 estrelas, sem dano, baús, ouro, Torre, nível, trajes).
+- **Torre Infinita** (aba Torre nas Metas): andares sem fim; cada andar usa uma região (gira), nível sobe 1,7 por
+  andar, chefe a cada 5. Recorde em `progress.towerBest`; primeira vez em cada andar dá gemas.
+- **Chefes:** entrada de cinema (faixas pretas, câmera lenta, rugido, nome grande) e barra em 3 fases.
+- **Clima:** folhas (bosque, vila, céu), chuva com relâmpagos (pântano), areia (deserto), cinzas (cidadela), neve e
+  brasas; vaga-lumes nas fases de noite.
+- **Regiões abertas** usam o terreno de rampas/lagos/ilhas com o enfeite e o líquido da região: lama (pântano, deixa
+  lento), areia movediça (deserto, deixa lento), gelo, lava (queima 5% da vida por meio segundo).
+- **Som:** música na tela de título, sons de menu (abrir, fechar, comprar, equipar, conquista), golpe por arma.
+- **Botões de toque:** direcional e botões com aro dourado, efeito ao apertar e recarga em anel.
+
 ## Fases de selva (Bosque Sussurrante)
 
 As 10 fases do Bosque Sussurrante usam `generateJungle` (`src/game/terrain.ts`): lagos rasos no chão, morros com

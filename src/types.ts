@@ -242,7 +242,7 @@ export interface TerrainDef {
   /** escadas: x e topo/base (y) */
   ladders?: { x: number; top: number; bottom: number }[];
   /** água rasa (lagos no chão): superfície em y */
-  water?: { x0: number; x1: number; y: number }[];
+  water?: { x0: number; x1: number; y: number; kind?: 'water' | 'lava' | 'ice' | 'bog' | 'quicksand' }[];
   /** enfeites (flores, plantas, pedras) com os pés em (x, y) e altura h */
   decor?: { x: number; y: number; name: string; h: number; flip?: boolean }[];
   /** baús de tesouro (abrem ao encostar) */
