@@ -452,6 +452,66 @@ export class World {
     }
   }
 
+  /** Uma partícula avulsa (y = chão, z = altura). */
+  private emit(x: number, y: number, z: number, vx: number, vz: number, life: number, size: number, color: string, gravity = 0, vy = 0): void {
+    if (this.particles.length > 650) return;
+    this.particles.push({ x, y, z, vx, vy, vz, life, maxLife: life, size, color, gravity });
+  }
+
+  /** Partículas contínuas: poeira, rastro da arma, brilhos dos itens, portais, baús, passos dos inimigos e auras. */
+  private ambientFx(dt: number): void {
+    const p = this.player, R = Math.random;
+    const t = this.time;
+    const every = (rate: number) => R() < rate * dt;
+    // personagem: poeira ao correr, rastro de luz na arma durante o golpe
+    if (p.moving && p.onGround && every(p.dash ? 40 : 14)) {
+      this.emit(p.x - p.facing * 8, p.y, 1, -p.facing * (20 + R() * 40), 10 + R() * 25, 0.45, 2.5 + R() * 2, R() < 0.5 ? '#c8b090' : '#a89070', 40);
+    }
+    if (p.anim && !p.dead) {
+      const k = p.animT / p.animDur;
+      if (k > 0.15 && k < 0.75) {
+        const L = dollLook(this.progress);
+        const a = -1.6 + k * 2.6;
+        for (let i = 0; i < 2; i++) {
+          const r = 18 + R() * 12;
+          this.emit(p.x + p.facing * Math.cos(a) * r, p.y, 24 - Math.sin(a) * r, p.facing * 30, 10, 0.28, 2 + R() * 1.5, R() < 0.4 ? '#ffffff' : L.weaponColor, 0);
+        }
+      }
+    }
+    // itens raros no chão: brilhinhos subindo; moedas cintilam
+    for (const k of this.pickups) {
+      if (!k.landed) continue;
+      const rare = k.drop.kind === 'gear' || k.drop.kind === 'gems' || (k.drop.kind === 'bag' && /^(chest|key|card|rune|orb|e_|gem|ev_|tk_)/.test(k.drop.id));
+      if (rare && every(10)) this.emit(k.x + (R() - 0.5) * 14, k.y, 4 + R() * 6, 0, 30 + R() * 30, 0.8, 1.8, k.drop.kind === 'gear' ? '#ffd36b' : '#c49bff', -10);
+      else if (k.drop.kind === 'gold' && every(2)) this.emit(k.x + (R() - 0.5) * 8, k.y, 6 + R() * 6, 0, 8, 0.3, 2.2, '#fff4b0', 0);
+    }
+    // portais: espiral de luz subindo
+    for (const portal of this.stage.portals) {
+      if (Math.abs(portal.x - p.x) > VIEW_W) continue;
+      if (every(12)) {
+        const gy = this.portalY(portal);
+        const a = t * 4 + R() * 6.28;
+        this.emit(portal.x + Math.cos(a) * 14, gy, 8 + R() * 30, -Math.cos(a) * 8, 25, 0.9, 1.8, this.portalLock(portal) ? '#8a93a8' : R() < 0.5 ? '#9fd3ff' : '#ffffff', -15, Math.sin(a) * 6);
+      }
+    }
+    // baús fechados: brilho dourado
+    this.terrain.chests.forEach((c, i) => {
+      if (this.chestsOpened.has(i) || Math.abs(c.x - p.x) > VIEW_W) return;
+      if (every(6)) this.emit(c.x + (R() - 0.5) * 20, c.y, 4 + R() * 14, 0, 20, 0.7, 1.8, '#ffe08a', -10);
+    });
+    // inimigos: poeira nos passos; chefes com aura subindo
+    for (const e of this.enemies) {
+      if (e.dead || Math.abs(e.x - p.x) > VIEW_W) continue;
+      if (e.def.shape !== 'flyer' && e.moving && every(e.state === 'charging' ? 30 : 5)) {
+        this.emit(e.x - e.facing * e.radius * 0.6, e.y, 1, -e.facing * (15 + R() * 30), 8 + R() * 20, 0.4, 2 + R() * 2, '#b8a080', 40);
+      }
+      if (e.def.boss && every(14)) {
+        const a = R() * 6.28;
+        this.emit(e.x + Math.cos(a) * e.radius * 1.1, e.y, R() * e.radius, 0, 30 + R() * 40, 0.9, 2.2, e.def.aura ?? '#ff6a6a', -20, Math.sin(a) * 5);
+      }
+    }
+  }
+
   /** Faíscas rápidas saindo na direção do golpe (riscos de luz). */
   private sparks(x: number, y: number, z: number, count: number, dir: number, color: string): void {
     for (let i = 0; i < count; i++) {
@@ -524,6 +584,7 @@ export class World {
     this.updatePickups(dt);
     this.updateChests(dt);
     this.updateHazards(dt);
+    this.ambientFx(dt);
     // chefe trocando de fase (a cada 1/3 da vida): aviso e tremor
     const bs = this.boss;
     if (bs) {
@@ -633,7 +694,11 @@ export class World {
     const dashVx = p.dash ? p.dash.vx : 0;
     moveBody(p, (move * PLAYER_SPEED * (this.buffs.speed ? 1.3 : 1) * this.moveSpeedMul() + p.vx + dashVx) * dt, dt, this.terrain, minX, maxX);
     if (p.dash) this.updateDash(dt);
-    if (wasAir && p.onGround) { this.sound('land'); p.landT = 0.2; }
+    if (wasAir && p.onGround) {
+      this.sound('land'); p.landT = 0.2;
+      // poeira do pouso para os dois lados
+      for (let i = 0; i < 10; i++) { const s = i % 2 ? 1 : -1; this.emit(p.x + s * 4, p.y, 1, s * (40 + Math.random() * 60), 10 + Math.random() * 30, 0.45, 2.5 + Math.random() * 2, '#c8b090', 50); }
+    }
     p.vx *= Math.pow(0.002, dt);
     p.moving = move !== 0 && p.onGround;
     if (p.moving) p.walk += dt * 11;
@@ -793,6 +858,11 @@ export class World {
     const dur = skill.castTime ?? 0.4;
     p.castAnim = skill.id;
     p.castT = 0;
+    // anel de energia na cor do poder ao começar a lançar
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2;
+      this.emit(p.x + Math.cos(a) * 18, p.y + Math.sin(a) * 5, 2, Math.cos(a) * 40, 50 + Math.random() * 60, 0.55, 2.4, i % 3 ? skill.color : '#ffffff', -30, Math.sin(a) * 10);
+    }
     p.castDur = dur;
     p.attackTimer = dur * 0.8;
     p.climbing = false;
@@ -1055,6 +1125,11 @@ export class World {
 
   private killEnemy(e: Enemy): void {
     e.dead = true;
+    // morte: nuvem de fumaça e explosão de luz (maior nos chefes)
+    const big = e.def.boss ? 3 : 1;
+    this.burst(e.x, e.y, e.radius, 10 * big, '#9a92a8', 70 * big, 4.5, -30);
+    this.burst(e.x, e.y, e.radius, 12 * big, e.def.aura ?? '#fff4c0', 200 * big, 2.4, 60);
+    if (e.def.boss) { this.shake(10, 0.6); this.freeze(0.15); }
     this.hooks.stat('kills');
     this.hooks.stat(`kills_${e.def.shape}` as StatKey);
     if (e.def.boss) this.hooks.stat('bosses');
@@ -1207,6 +1282,8 @@ export class World {
     this.progress.bag[id]--;
     const c = id.includes('hp') || id === 'pot_elixir' || id === 'pot_divine' ? '#ff6b6b' : '#7fc8ff';
     this.burst(p.x, p.y, 20, 18, c, 120, 3, -60);
+    // cruzinhas de cura subindo em volta
+    for (let i = 0; i < 14; i++) this.emit(p.x + (Math.random() - 0.5) * 30, p.y, Math.random() * 30, 0, 40 + Math.random() * 40, 1.0, 2.6, i % 2 ? c : '#ffffff', -20);
     this.sound('levelup');
     return true;
   }
@@ -1227,6 +1304,8 @@ export class World {
       this.hooks.toast(`Nível ${pr.level}!`);
       this.hooks.stat('level_max', pr.level);
       this.sound('levelup');
+      // coluna de luz dourada subindo
+      for (let i = 0; i < 40; i++) this.emit(this.player.x + (Math.random() - 0.5) * 20, this.player.y, Math.random() * 10, 0, 90 + Math.random() * 120, 1.2, 2 + Math.random() * 2, i % 3 ? '#ffd36b' : '#ffffff', -30);
       for (let i = 0; i < 24; i++) {
         const a = (i / 24) * Math.PI * 2;
         this.particles.push({
@@ -1569,6 +1648,9 @@ export class World {
         if (Math.abs(e.x - pr.x) < pr.skill.radius + e.radius && pr.y > b.top - 10 && pr.y < b.bottom + 10) {
           pr.hit.add(e);
           this.damageEnemy(e, pr.skill.damageMul, pr.skill.knockback * pr.dir);
+          // impacto do poder: explosão na cor do poder com fumaça
+          this.burst(e.x, e.y, pr.y > e.y ? 4 : e.y - pr.y, 14, pr.skill.color, 220, 2.8, 120);
+          this.burst(e.x, e.y, Math.max(4, e.y - pr.y), 6, '#d8d8e0', 60, 4, -20);
           this.freeze(0.03);
           if (!pr.skill.pierce) pr.dist = Infinity;
         }
