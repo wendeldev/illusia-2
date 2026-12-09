@@ -46,9 +46,10 @@ const LANDMARK_W: Record<LandmarkDef['kind'], number> = { house: 100, clinic: 92
 const PANO: Record<SceneryTheme, string> = {
   village: 'pano_forest', forest: 'pano_forest', swamp: 'pano_haunted', ruins: 'pano_ruins', desert: 'pano_desert',
   cave: 'pano_cave', snow: 'pano_snow', volcano: 'pano_volcano', castle: 'pano_castle', sky: 'pano_sky',
+  undead: 'pano_my_lich_king',
 };
 const CLOUDY = new Set<SceneryTheme>(['village', 'forest', 'ruins', 'desert', 'snow', 'sky']);
-const FOGGY = new Set<SceneryTheme>(['swamp', 'cave', 'castle']);
+const FOGGY = new Set<SceneryTheme>(['swamp', 'cave', 'castle', 'undead']);
 /** fileira intermediária: [desenho, altura] */
 const BACK_ROW: Partial<Record<SceneryTheme, [string, number][]>> = {
   forest: [['o_tree1', 90], ['o_tree2', 85], ['o_tree_orange', 85], ['o_tree_yellow', 85], ['o_bush_big', 40], ['o_bush_g', 26], ['o_flowers1', 20]],
@@ -60,6 +61,7 @@ const BACK_ROW: Partial<Record<SceneryTheme, [string, number][]>> = {
   volcano: [['o_dead1', 72], ['o_rock2', 30], ['o_brazier', 50], ['o_rock3', 28], ['o_dead2', 80]],
   castle: [['o_banner_red', 60], ['o_banner_blue', 60], ['o_lantern2', 46], ['o_cage', 46], ['o_fence_iron', 36], ['o_column', 62], ['o_brazier2', 46]],
   sky: [['o_tree1', 82], ['o_tree_pink', 82], ['o_column', 62], ['o_arch2', 56], ['o_bush_g', 26], ['o_flowers3', 24]],
+  undead: [['o_dead1', 80], ['o_dead2', 92], ['column_dark', 62], ['o_fence_iron', 36], ['o_lantern2', 46], ['o_cage', 46]],
 };
 
 const WATERFALL_THEMES = new Set<SceneryTheme>(['forest', 'sky', 'snow', 'cave']);
@@ -75,6 +77,7 @@ const PROPS_BY_THEME: Record<StageDef['theme'], PropKind[]> = {
   volcano: ['lavaRock', 'obsidian', 'lavaRock', 'bones'],
   castle: ['brazier', 'barrel', 'crate', 'brazier'],
   sky: ['goldCrystal', 'cloud', 'vase', 'cloud'],
+  undead: ['bones', 'brazier', 'rock', 'bones'],
 };
 
 /** Camadas do fundo para o modo 3D (Three.js): o que desenhar e a que distância. */
@@ -159,7 +162,7 @@ export class Scenery {
       case 'desert': this.desert(ctx, camX, t); break;
       case 'snow': this.snow(ctx, camX, t); break;
       case 'volcano': this.volcano(ctx, camX, t); break;
-      case 'castle': this.castle(ctx, camX, t); break;
+      case 'castle': case 'undead': this.castle(ctx, camX, t); break;
       case 'sky': this.skyIslands(ctx, camX, t); break;
     }
     ctx.restore();

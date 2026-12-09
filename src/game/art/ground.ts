@@ -19,6 +19,7 @@ export const PX_TILES: Record<SceneryTheme, { top: string; fill: string; plat: s
   volcano: { top: 'b_lava', fill: 'b_lava2_fill', plat: 'b_lava2' },
   castle: { top: 'b_brick', fill: 'b_brick_fill', plat: 'b_purplebrick' },
   sky: { top: 'b_grass', fill: 'b_grass_fill', plat: 'b_grass2' },
+  undead: { top: 'b_purple', fill: 'b_brick_fill', plat: 'b_purplebrick' },
 };
 /** largura de cada bloco na tela */
 export const TILE_W = 48;
@@ -117,6 +118,7 @@ const STYLES: Record<SceneryTheme, GroundStyle> = {
   volcano: { top: '#4a3434', soil: '#2e2226', tuft: null, flowers: [], strata: false, bricks: false, lava: true, roots: null },
   castle: { top: '#6a6684', soil: '#4a4660', tuft: null, flowers: [], strata: false, bricks: true, lava: false, roots: '#5a7a4a' },
   sky: { top: '#9ad888', soil: '#a89a8a', tuft: '#6ab05a', flowers: ['#ffffff', '#ffe08a'], strata: true, bricks: false, lava: false, roots: '#7fc06a' },
+  undead: { top: '#4a5a4a', soil: '#3a3446', tuft: '#3f4f42', flowers: ['#9fffc0'], strata: false, bricks: true, lava: false, roots: '#5a6a5a' },
 };
 
 const TOP_H = 9;

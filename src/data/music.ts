@@ -115,6 +115,16 @@ export const TRACKS: Record<SceneryTheme | 'boss' | 'title', TrackDef> = {
     drums: { kick: FOUR, snare: [4, 12], hat: OFFBEATS, vol: 0.22 },
     filter: 4200, echo: 0.2,
   },
+  // Reino dos Mortos: lento, frígio, sinos graves e eco longo
+  undead: {
+    id: 'undead', bpm: 92, root: 47, scale: PHRYGIAN_DOMINANT, prog: [0, 1, 0, 5, 0, 1, 4, 4],
+    pad: { wave: 'sawtooth', vol: 0.022 },
+    bass: { wave: 'triangle', steps: [0, 8], vol: 0.17 },
+    arp: { wave: 'triangle', steps: [0, 3, 6, 10, 12], octave: 2, vol: 0.02 },
+    lead: { wave: 'sine', density: 0.32, octave: 1, vol: 0.07, vibrato: true },
+    drums: { kick: [0, 10], snare: [8], hat: [4, 12], vol: 0.18 },
+    filter: 1600, echo: 0.42,
+  },
   boss: {
     id: 'boss', bpm: 144, root: 52, scale: HARMONIC_MINOR, prog: [0, 0, 5, 4, 0, 0, 1, 4],
     pad: { wave: 'sawtooth', vol: 0.03 },

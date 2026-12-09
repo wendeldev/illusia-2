@@ -1764,7 +1764,8 @@ export class World {
       stageId: this.stage.id, stageWidth: this.stage.width, camX: Math.round(this.camX), camY: Math.round(this.camY),
       time: this.time, shakeX: this.shakeX, shakeY: this.shakeY,
       spec: () => this.scenery.backdropSpec(this.stage.width), lights,
-      theme: this.stage.theme, terrain: { ground: this.terrain.ground, platforms: this.terrain.platforms, water: this.terrain.water },
+      theme: this.stage.theme, seed: this.stage.seed ?? this.stage.index ?? hashId(this.stage.id), env: this.stage.env ?? this.stage.theme, mood: this.stage.mood,
+      terrain: { ground: this.terrain.ground, platforms: this.terrain.platforms, water: this.terrain.water },
       particles: this.particles, effects: this.effects, halos: this.halos(),
     };
   }
@@ -2315,4 +2316,11 @@ export class World {
     pose.bodyY += p.y - below;
     drawHuman(ctx, p.x, below, p.facing, this.playerLook, pose, p.flash > 0);
   }
+}
+
+/** Semente estável a partir do id da fase (fases sem semente própria, como a vila). */
+function hashId(id: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619) >>> 0;
+  return h % 1000003;
 }

@@ -203,6 +203,7 @@ const DECOR: Partial<Record<SceneryTheme, { small: string[]; plants: string[]; r
   desert: { small: ['o_rock3', 'o_rock2'], plants: ['o_palm', 'o_column_broken'], rocks: ['o_rock2', 'o_rock3'], liquid: 'quicksand', canopy: false },
   snow: { small: ['o_snow_bush', 'rock_snow'], plants: ['o_pine_snow', 'o_snow_bush'], rocks: ['rock_snow', 'o_rock4'], liquid: 'ice', canopy: false },
   volcano: { small: ['rock_lava', 'o_rock2'], plants: ['o_dead1', 'o_brazier'], rocks: ['rock_lava', 'o_rock3'], liquid: 'lava', canopy: false },
+  undead: { small: ['o_mush_small', 'o_rock3', 'o_flowers6'], plants: ['o_dead1', 'o_lantern2', 'o_column_broken', 'o_fence_iron'], rocks: ['o_rock1', 'o_rock4'], liquid: 'bog', canopy: false },
   sky: { small: ['o_flowers1', 'o_flowers4', 'flowers_y'], plants: ['o_bush_g', 'o_tree_pink'], rocks: ['o_rock1', 'o_rock4'], liquid: 'water', canopy: false },
 };
 let FLOWERS: string[] = [], PLANTS: string[] = [], ROCKS: string[] = [];
@@ -318,6 +319,6 @@ export function generateJungle(seed: number, width: number, chestTier = 1, theme
   plant(width - 200, B, PLANTS, 26);
   plant(160, B, FLOWERS, 22);
   // palmeiras e pinheiros são altos: ficam só no chão
-  for (const d of decor) if (d.name === 'o_palm' || d.name === 'o_pine_snow' || d.name === 'o_tree_pink') d.h = 54;
+  for (const d of decor) if (d.name === 'o_palm' || d.name === 'o_pine_snow' || d.name === 'o_tree_pink' || d.name === 'o_dead1') d.h = 54;
   return { ground, platforms, ladders, water, decor, chests, canopy: D.canopy };
 }

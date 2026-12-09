@@ -4,6 +4,7 @@
 //
 // Sobe o jogo compilado (dist/) e confere, sem erros no console:
 //  1. jogo no PC com o núcleo Babylon.js (padrão): fases diferentes, cenário, terreno e personagens montados;
+//     mundo procedural nas 10 regiões (setores carregados, peças, partículas) e o cenário clássico (?bg=classic);
 //  2. núcleo de reserva Three.js (?engine=three);
 //  3. celular Android (Pixel 7) e tablet (Galaxy Tab S4) deitados, com toque;
 //  4. WebGL 1 (?webgl1), como em Android antigo;
@@ -36,15 +37,19 @@ async function main() {
       return { page, errors, close: () => ctx.close() };
     };
 
-    const game = async (name, query, ctxOpts, expect) => {
+    const game = async (name, query, ctxOpts, expect, stages = ['s03', 's23', 's67']) => {
       const { page, errors, close } = await open(query, ctxOpts);
       let detail = '';
       try {
         await page.evaluate(() => { const g = window.__game; g.chooseClass('warrior'); g.progress.level = 30; g.ui.close(); g.world.refreshStats(true); });
-        for (const st of ['s03', 's23', 's67']) {
+        const per = [];
+        for (const st of stages) {
           await page.evaluate((s) => window.__game.travel(s), st);
           await page.waitForTimeout(1500);
           for (const k of ['KeyD', 'KeyJ', 'KeyK', 'Space']) { await page.keyboard.press(k); await page.waitForTimeout(120); }
+          const w = await page.evaluate(() => { const c = window.__game.world.layer3d; return c && c.world ? c.world.stats() : null; });
+          if (w) per.push(`${st}:${w.sectors}s/${w.instances}p/${w.particles}fx`);
+          if (w && (w.sectors < 2 || w.instances < 20 || w.particles < 10)) errors.push(`${st}: mundo procedural vazio ${JSON.stringify(w)}`);
         }
         await page.waitForTimeout(800);
         const info = await page.evaluate(() => {
@@ -55,11 +60,12 @@ async function main() {
             core: c.core,
             webgl: c.engine ? c.engine.webGLVersion : 2,
             meshes: sc && sc.getActiveMeshes ? sc.getActiveMeshes().length : -1,
-            layers: sc && sc.meshes ? sc.meshes.filter((m) => m.name.startsWith('layer')).length : -1,
+            layers: sc && sc.meshes ? sc.meshes.filter((m) => m.name.startsWith('layer') || m.name.startsWith('far:') || m.name.startsWith('sector')).length : -1,
+            procedural: !!c.world,
             terrain: sc && sc.meshes ? sc.meshes.filter((m) => m.name.startsWith('terrain')).length : -1,
           };
         });
-        detail = JSON.stringify(info);
+        detail = JSON.stringify(info) + (per.length ? ' ' + per.join(' ') : '');
         const fail = expect(info);
         if (fail) errors.push(fail);
       } catch (e) { errors.push(String(e)); }
@@ -72,11 +78,15 @@ async function main() {
         : i.layers < 1 || i.terrain < 1 ? 'cenário/terreno não montados'
           : i.meshes < 5 ? 'poucas malhas ativas' : null;
 
-    await game('PC · Babylon.js', '?debug&engine=auto', undefined, isBabylon(2));
+    const REGIONS = ['s03', 's13', 's23', 's33', 's43', 's53', 's63', 's73', 's83', 's93'];
+    const proc = (gl) => (i) => isBabylon(gl)(i) || (!i.procedural ? 'mundo procedural não montado' : null);
+    await game('PC · Babylon.js · 10 regiões procedurais', '?debug&engine=auto', undefined, proc(2), REGIONS);
+    await game('PC · Babylon.js · semente nova', '?debug&engine=auto&seed=777', undefined, proc(2), ['s05', 's95']);
+    await game('PC · Babylon.js · cenário clássico', '?debug&engine=auto&bg=classic', undefined, (i) => isBabylon(2)(i) || (i.procedural ? 'esperado cenário clássico' : null));
     await game('PC · reserva Three.js', '?debug&engine=three', undefined, (i) => i.core !== 'three' ? `núcleo ${i.core}, esperado three` : null);
-    await game('Android · Pixel 7', '?debug&engine=auto', { ...devices['Pixel 7 landscape'] }, isBabylon(2));
-    await game('Tablet · Galaxy Tab S4', '?debug&engine=auto', { ...devices['Galaxy Tab S4 landscape'] }, isBabylon(2));
-    await game('Android antigo · WebGL 1', '?debug&engine=auto&webgl1', { ...devices['Pixel 7 landscape'] }, isBabylon(1));
+    await game('Android · Pixel 7', '?debug&engine=auto', { ...devices['Pixel 7 landscape'] }, proc(2));
+    await game('Tablet · Galaxy Tab S4', '?debug&engine=auto', { ...devices['Galaxy Tab S4 landscape'] }, proc(2));
+    await game('Android antigo · WebGL 1', '?debug&engine=auto&webgl1', { ...devices['Pixel 7 landscape'] }, proc(1));
 
     // ambiente de teste 3D
     {

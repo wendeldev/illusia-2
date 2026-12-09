@@ -1,7 +1,7 @@
-// Campanha: 9 regiões × 10 fases, geradas a partir de regras simples.
+// Campanha: 10 regiões × 10 fases, geradas a partir de regras simples.
 // Para mudar a campanha, edite REGIONS (nomes, cenário, inimigos e chefes)
 // ou as regras em makeStage().
-import { generateJungle, generateTerrain } from '../game/terrain';
+import { WORLD } from '../game/procgen/manager';
 import type { Mood, SceneryTheme, StageDef, WaveDef } from '../types';
 
 export interface RegionDef {
@@ -27,6 +27,8 @@ export const REGIONS: RegionDef[] = [
   { name: 'Vulcão Ardente', theme: 'volcano', roster: ['magma_slime', 'fire_bat', 'magma_golem'], elite: 'salamander', boss: 'lava_lord' },
   { name: 'Cidadela Sombria', theme: 'castle', roster: ['shadow_slime', 'dread_wolf', 'gargoyle', 'dark_armor'], elite: 'night_knight', boss: 'shadow_beast' },
   { name: 'Ilhas Celestes', theme: 'sky', roster: ['cloud_slime', 'storm_bat', 'sky_golem'], elite: 'griffin', boss: 'storm_emperor' },
+  // região nova: vem depois das Ilhas Celestes para não mudar os ids das fases já salvas (s01–s90)
+  { name: 'Reino dos Mortos', theme: 'undead', roster: ['grave_skeleton', 'wailing_ghost', 'bone_archer', 'cursed_knight'], elite: 'bone_colossus', boss: 'ancient_lich', mini: 'banshee' },
 ];
 
 export const STAGES_PER_REGION = 10;
@@ -48,6 +50,7 @@ export function monsterLevel(n: number): number {
 
 function moodFor(theme: SceneryTheme, s: number): Mood {
   if (theme === 'cave') return 'day';
+  if (theme === 'undead') return s <= 5 ? 'dusk' : 'night';
   if (s <= 4) return 'day';
   if (s <= 7) return 'dusk';
   return 'night';
@@ -55,7 +58,7 @@ function moodFor(theme: SceneryTheme, s: number): Mood {
 
 function makeStage(r: number, s: number): StageDef {
   const region = REGIONS[r];
-  const n = r * STAGES_PER_REGION + s; // 1..90
+  const n = r * STAGES_PER_REGION + s; // 1..100
   const width = 1700 + s * 90;
   const depth = region.theme === 'cave' ? 140 : 150;
   const waveCount = 3 + Math.floor((s - 1) / 3); // 3..6
@@ -81,7 +84,7 @@ function makeStage(r: number, s: number): StageDef {
         counts.set(id, (counts.get(id) ?? 0) + 1);
       }
       // golens são lentos e fortes: no máximo 2 por onda
-      for (const [id, c] of counts) enemies.push({ enemyId: id, count: id.includes('golem') || id === 'dark_armor' ? Math.min(c, 2) : c });
+      for (const [id, c] of counts) enemies.push({ enemyId: id, count: id.includes('golem') || id === 'dark_armor' || id === 'cursed_knight' ? Math.min(c, 2) : c });
     }
     waves.push({ triggerX, enemies });
   }
@@ -93,11 +96,11 @@ function makeStage(r: number, s: number): StageDef {
     name: `${region.name} ${r + 1}-${s}`,
     width, depth,
     theme: region.theme,
-    // Bosque Sussurrante: selva com rampas, lagos, blocos de pedra, ilhas e baús
-    // regiões abertas: fases com rampas, lagos (água, lama, areia movediça, gelo ou lava), blocos, ilhas e baús;
-    // caverna e cidadela continuam com o terreno de degraus e escadas
-    terrain: region.theme !== 'cave' && region.theme !== 'castle' ? generateJungle(n, width, Math.min(4, 1 + Math.floor((n - 1) / 20) + (s >= 5 ? 1 : 0)), region.theme)
-      : generateTerrain(n, width, 1),
+    // terreno jogável (sistema C) pelo Procedural World Manager: regiões abertas com rampas, lagos (água, lama,
+    // areia movediça, gelo ou lava), blocos, ilhas e baús; caverna e cidadela com degraus e escadas.
+    // A semente da fase (n, ou misturada com ?seed=) também guia o fundo e o plano intermediário em 3D.
+    terrain: WORLD.terrain({ n, width, theme: region.theme, chestTier: Math.min(4, 1 + Math.floor((n - 1) / 20) + (s >= 5 ? 1 : 0)) }),
+    seed: WORLD.stageSeed(n),
     mood: moodFor(region.theme, s),
     // nível dos monstros: fases 1–5 = níveis 1–5; depois começa no 8 e sobe 1 por fase
     level: monsterLevel(n),

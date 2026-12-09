@@ -53,6 +53,31 @@ Texturas que repetem são em potência de 2, malhas do cenário são juntadas e 
 No menu do personagem o botão **✨** escolhe o brilho: **Auto** (desliga se o aparelho ficar abaixo de 40 fps),
 **Alto** (sempre ligado) ou **Leve** (sempre desligado). A escolha fica salva no aparelho.
 
+### Mundo procedural 3D (fundo, meio e chão)
+
+No Babylon.js o cenário de cada fase é montado por um **gerenciador de mundo procedural**
+(`src/game/procgen/manager.ts`, sem dependência de motor gráfico) e desenhado por `src/engine/render3d/babylon/world/`:
+
+- **Fundo:** céu por hora do dia, sol/lua com halo, estrelas, aurora (gelo), raios de sol, nuvens 3D que andam,
+  cordilheiras e morros em camadas (parallax real pela profundidade), florestas, castelos, torres, moinhos, rio,
+  cachoeiras animadas, mar de nuvens (ilhas), teto e paredes da caverna, bancos de névoa.
+- **Meio:** árvores, moitas, flores, capim, pedras, ruínas, colunas, lápides, cristais, cogumelos, cactos etc.,
+  em faixas de profundidade; nada flutua, nada entra no rio, em marcos ou em construções, nem atravessa plataformas.
+  Peças balançam ao vento (shader), cristais/lava/tochas brilham e acendem luzes reais.
+- **Chão:** o terreno 2.5D do jogo (colisões do jogo, sem mudança) com chão ao longe que se liga a ele, saias
+  das plataformas, sombras de contato e superfícies especiais (lava, gelo, neve, areia, brejo, nuvem).
+- **Partículas por região:** folhas, pétalas, vaga-lumes, pólen, neve, brasas, cinzas, fumaça, esporos, poeira,
+  almas, faíscas, bolhas, gotas, neblina.
+- **Setores de 512 px:** carregados do centro da tela para fora, descarregados ao sair da vista; as peças de cada
+  setor viram poucas malhas (perto com luz por pixel, meio/longe com luz assada) e o longe usa versões mais simples.
+- **Semente:** a mesma semente gera o mesmo mapa. `?seed=123` troca a composição de todas as fases mantendo a
+  identidade de cada região (`?seed=random` sorteia; `?seed=0` volta ao padrão). Fica salva no aparelho.
+- `?bg=classic` volta ao cenário em camadas antigo. A reserva Three.js continua com o cenário clássico.
+- Perfis das regiões (cores, flora, marcos, névoa, partículas, vento): `src/game/procgen/profiles.ts`.
+- `npm run test:world` valida as 101 fases (vila + 100): chão contínuo, nada flutuando/enterrado/sobreposto,
+  nada dentro de plataformas, rio ou marcos, saltos de profundidade, repetição, determinismo da semente e tempo
+  de geração por setor.
+
 ### Ambiente de teste 3D
 
 Abra com `?lab3d` (ex.: `https://wendeldev.github.io/illusia-2/?lab3d`): céu, chão, terreno 2.5D procedural,
@@ -64,7 +89,8 @@ resolução.
 ### Testes do 3D
 
 `npm run build && npm run test:3d` abre o jogo num Chromium sem tela e confere, sem erros no console: Babylon.js no
-PC, reserva Three.js, Android (Pixel 7), tablet (Galaxy Tab S4), WebGL 1 e o ambiente de teste com os modelos GLB.
+PC (mundo procedural nas 10 regiões, semente nova e cenário clássico), reserva Three.js, Android (Pixel 7), tablet
+(Galaxy Tab S4), WebGL 1 e o ambiente de teste com os modelos GLB.
 Precisa do pacote `playwright` com o Chromium instalado.
 
 ## Controles
@@ -260,8 +286,10 @@ corpo, cabelo, rosto, halo, armadura, luvas, calças, botas, capa e arma (peças
 
 ## Campanha
 
-90 fases em 9 regiões (10 fases cada): Bosque Sussurrante, Pântano Nebuloso, Ruínas de Ferro,
-Dunas Rubras, Caverna Cinzenta, Picos Gelados, Vulcão Ardente, Cidadela Sombria e Ilhas Celestes.
+100 fases em 10 regiões (10 fases cada): Bosque Sussurrante, Pântano Nebuloso, Ruínas de Ferro,
+Dunas Rubras, Caverna Cinzenta, Picos Gelados, Vulcão Ardente, Cidadela Sombria, Ilhas Celestes e
+Reino dos Mortos (s91–s100: esqueletos, fantasmas, arqueiros de osso, cavaleiros amaldiçoados, Banshee, Colosso
+de Ossos e o chefe Lich Ancestral).
 A fase 5 de cada região tem um chefe intermediário e a fase 10, o chefe da região.
 Na vila, o portal do portão abre o **mapa do mundo**; vencer uma fase libera a próxima.
 

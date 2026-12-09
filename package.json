@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "sim": "esbuild tools/sim/balance.ts --bundle --platform=node --outfile=node_modules/.cache/balance.cjs --log-level=error && node node_modules/.cache/balance.cjs",
     "test:3d": "node tools/test3d.cjs",
+    "test:world": "esbuild tools/sim/world.ts --bundle --platform=node --outfile=node_modules/.cache/world.cjs --log-level=error && node node_modules/.cache/world.cjs",
     "models": "python3 -I tools/make_models.py"
   },
   "devDependencies": {

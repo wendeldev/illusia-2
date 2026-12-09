@@ -21,6 +21,12 @@ export interface BackdropState {
   spec: () => BackdropSpec;
   lights: BackdropLight[];
   theme: SceneryTheme;
+  /** semente da geração procedural da fase (mesma semente = mesmo ambiente) */
+  seed?: number;
+  /** ambiente 3D (normalmente igual ao tema; eventos podem usar outro) */
+  env?: SceneryTheme;
+  /** hora do dia da fase */
+  mood?: 'day' | 'dusk' | 'night';
   terrain: { ground: TerrainSeg[]; platforms: TerrainSeg[]; water?: WaterSurface[] };
   /** partículas: x, y (chão), z (altura), d (profundidade), vida, tamanho, cor */
   particles: { x: number; y: number; z: number; d?: number; life: number; maxLife: number; size: number; color: string }[];

@@ -16,3 +16,7 @@
   (`src/engine/backdrop3d.ts`) é a reserva (`?engine=three`). Os dois implementam `Renderer3D`
   (`src/engine/render3d/state.ts`); mudanças no que o jogo entrega (`BackdropState`) valem para os dois.
   Testes: `npm run build && npm run test:3d`.
+- Mundo procedural 3D: o plano (o que vai onde, regras anti-flutuar/sobrepor, setores, semente) fica em
+  `src/game/procgen/` (sem Babylon); o desenho fica em `src/engine/render3d/babylon/world/`. Peças novas: tipo em
+  `KitType`/`KIT_SIZE` (`profiles.ts`) + construtor em `kit.ts`. Depois de mexer: `npm run test:world`.
+  `?seed=N` muda a composição, `?bg=classic` volta ao cenário antigo. Gameplay e colisões não dependem dele.

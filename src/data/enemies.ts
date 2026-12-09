@@ -110,6 +110,17 @@ export const ENEMIES: EnemyDef[] = [
   boss('storm_emperor', 'Imperador da Tempestade', 'flyer', '#3a4a90', '#ffe08a', [shoot('#ffe08a', 9, 0.9, 0.9, 3.5), charge(520, 1.8), summon('storm_bat', 3), slam(110)], {
     enrage: true, hp: 1100, drops: [{ itemId: 'star_pendant', chance: 0.6 }],
   }),
+
+  // ── 10. Reino dos Mortos ──
+  mob('grave_skeleton', 'Esqueleto Errante', 'beast', '#d8d2c0', { def: 4, drops: [{ itemId: 'iron_helm', chance: 0.05 }] }),
+  mob('wailing_ghost', 'Alma Penada', 'flyer', '#9fffc0', { abilities: [shoot('#9fffc0', 1, 0, 0.8, 4)] }),
+  mob('bone_archer', 'Arqueiro Esqueleto', 'mushroom', '#c8c0a8', { abilities: [shoot('#e8e0c8', 2, 0.15, 0.85, 3.5, 230, 420)] }),
+  mob('cursed_knight', 'Cavaleiro Amaldiçoado', 'golem', '#3a4a48', { def: 13 }),
+  elite('bone_colossus', 'Colosso de Ossos', 'golem', '#d0c8b0', '#9fffc0', [slam(100, 1.7), summon('grave_skeleton', 2, 14)]),
+  elite('banshee', 'Banshee Lamentosa', 'flyer', '#7affb0', '#7affb0', [shoot('#9fffc0', 6, 0.7), charge(460)]),
+  boss('ancient_lich', 'Lich Ancestral', 'golem', '#2a5a4a', '#7affb0', [shoot('#7affb0', 9, 0.9, 0.95, 3.5), slam(125, 1.8), summon('grave_skeleton', 3, 13), charge(420)], {
+    enrage: true, hp: 1250, drops: [{ itemId: 'void_edge', chance: 0.3 }],
+  }),
 ];
 
 // Inimigos comuns mais ativos: cada formato ganha um golpe especial próprio (além do que já tiver).
@@ -135,6 +146,8 @@ const SPRITES: Record<string, [string, number?]> = {
   frost_slime: ['slime_ice'], snow_wolf: ['wolf_snow'], ice_golem: ['golem_ice'], yeti: ['ogre_white', 1.5], frost_ancient: ['ice_beast', 1.2],
   magma_slime: ['slime_magma'], fire_bat: ['bat'], magma_golem: ['golem_magma'], salamander: ['fire_wolf', 0.95], lava_lord: ['red_dragon'],
   shadow_slime: ['slime_shadow'], dread_wolf: ['wolf_dark'], gargoyle: ['bat_dark'], dark_armor: ['skeleton_dark', 1.1], night_knight: ['dark_knight', 0.9], shadow_beast: ['demon_lord'],
+  grave_skeleton: ['skeleton'], wailing_ghost: ['mye_lich_king_4', 0.62], bone_archer: ['mye_lich_king_1', 0.62], cursed_knight: ['mye_lich_king_3', 0.62],
+  bone_colossus: ['mye_lich_king_6', 0.72], banshee: ['mye_lich_king_5', 0.78],
   cloud_slime: ['slime_cloud'], storm_bat: ['bee_storm'], sky_golem: ['golem_sky'], griffin: ['angel', 0.85], storm_emperor: ['blue_dragon', 1.1],
 };
 for (const e of ENEMIES) {
@@ -153,6 +166,7 @@ const BOSS_ANIMS: Record<string, [string, string]> = {
   lava_lord: ['red_dragon2', 'Dragão Rubro'],
   shadow_beast: ['dragon', 'Dragão Negro'],
   storm_emperor: ['dark_god', 'Deus das Trevas'],
+  ancient_lich: ['my_lich_king', 'Lich Ancestral'],
 };
 for (const e of ENEMIES) {
   const b = BOSS_ANIMS[e.id];

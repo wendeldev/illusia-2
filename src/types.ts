@@ -207,7 +207,7 @@ export interface WaveDef {
 
 export type SceneryTheme =
   | 'village' | 'forest' | 'ruins' | 'cave'
-  | 'swamp' | 'desert' | 'snow' | 'volcano' | 'castle' | 'sky';
+  | 'swamp' | 'desert' | 'snow' | 'volcano' | 'castle' | 'sky' | 'undead';
 
 /** Clima/hora do dia: muda a luz do cenário. */
 export type Mood = 'day' | 'dusk' | 'night';
@@ -280,6 +280,10 @@ export interface StageDef {
   parTime?: number;
   /** panorama de fundo próprio (eventos) */
   pano?: string;
+  /** seed da geração procedural (terreno, fundo, elementos intermediários); mesma seed = mesmo mapa */
+  seed?: number;
+  /** ambiente 3D a usar no lugar do tema (ex.: evento do Rei Lich no Reino dos Mortos) */
+  env?: SceneryTheme;
   /** multiplicadores de vida/ataque dos inimigos (dificuldade dos eventos) */
   hpMul?: number;
   atkMul?: number;

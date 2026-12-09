@@ -42,6 +42,8 @@ import { CAM_REST, DIST, depthOf, FOV, MAX_FX, MAX_LIGHTS, MAX_PARTICLES, type B
 import { QuadBatch, TextureBank } from './assets';
 import { ModelLibrary } from './models';
 import { buildTerrain25D, type TerrainBuild } from './terrain25d';
+import { WorldScene } from './world/worldscene';
+import { WORLD } from '../../../game/procgen/manager';
 
 /** Grupos de desenho: 0 cenário e terreno; 1 ondas no chão; 2 personagens; 3 partículas e halos. */
 const G_WORLD = 0, G_GROUND_FX = 1, G_ACTORS = 2, G_FX = 3;
@@ -49,6 +51,13 @@ const G_WORLD = 0, G_GROUND_FX = 1, G_ACTORS = 2, G_FX = 3;
 export interface BabylonCoreOptions {
   /** cena de teste (ambiente 3D): sem o fundo do jogo */
   sandbox?: boolean;
+  /** fundo: 'procedural' (mundo procedural 3D, padrão) ou 'classic' (panorama em pixel art); ?bg= na URL */
+  background?: 'procedural' | 'classic';
+}
+
+/** Fundo pedido na URL (?bg=classic volta ao panorama em pixel art). */
+function backgroundMode(): 'procedural' | 'classic' {
+  try { return new URLSearchParams(location.search).get('bg') === 'classic' ? 'classic' : 'procedural'; } catch { return 'procedural'; }
 }
 
 export class BabylonCore implements Renderer3D {
@@ -91,10 +100,19 @@ export class BabylonCore implements Renderer3D {
   private colorCtx: CanvasRenderingContext2D | null = null;
   private disposed = false;
   private camTarget = new Vector3();
+  /** mundo procedural da fase (fundo, plano intermediário e complementos do chão) */
+  world: WorldScene | null = null;
+  readonly background: 'procedural' | 'classic';
+  /** luzes do ambiente (lanternas, cristais, lava) que o mundo procedural acende perto da câmera */
+  readonly envLights: number;
+  private lastNow = 0;
+  private baseAmbient = 0.8;
 
   constructor(readonly canvas: HTMLCanvasElement, opts: BabylonCoreOptions = {}) {
     this.profile = deviceProfile();
     this.quality = qualitySettings(this.profile.tier, this.profile);
+    this.background = opts.background ?? backgroundMode();
+    this.envLights = this.profile.tier === 'low' ? 1 : 2;
     this.engine = new Engine(canvas, false, {
       alpha: false,
       antialias: false,
@@ -221,6 +239,7 @@ export class BabylonCore implements Renderer3D {
     window.addEventListener('resize', resize);
     window.addEventListener('orientationchange', () => setTimeout(resize, 250));
     this.engine.onContextRestoredObservable.add(() => { this.stageId = ''; });
+    if (opts.sandbox) this.background = 'classic';
   }
 
   // ───────────────────────── configuração ─────────────────────────
@@ -337,6 +356,61 @@ export class BabylonCore implements Renderer3D {
     this.layers = [];
     if (this.terrain) drop(this.terrain.root);
     this.terrain = null;
+    this.world?.dispose();
+    this.world = null;
+  }
+
+  /** Luzes que cada material do mundo soma: ambiente + sol + poderes + luzes do ambiente. */
+  get maxLights(): number { return 2 + this.quality.pointLights + this.envLights; }
+
+  /**
+   * Fundo procedural (Procedural World Manager): céu, relevo distante, construções, rio, cachoeiras, névoa,
+   * vegetação por setores, luzes do ambiente, clima e partículas — tudo da semente da fase e do perfil da região.
+   */
+  private buildProcedural(st: BackdropState): void {
+    this.clearStage();
+    // terreno jogável: o mesmo da colisão; nas pontas o chão continua um pouco (só visual) para não ver o vazio
+    const g = st.terrain.ground;
+    const ground = g.length ? [{ ...g[0], x0: -700, x1: g[0].x1 }, ...g.slice(1, -1), ...(g.length > 1 ? [{ ...g[g.length - 1], x1: st.stageWidth + 700 }] : [])] : g;
+    if (g.length === 1) ground[0] = { ...g[0], x0: -700, x1: st.stageWidth + 700 };
+    this.terrain = buildTerrain25D(this.scene, this.bank, { ...st.terrain, ground }, st.theme, { maxLights: this.maxLights });
+    for (const m of this.terrain.root.getChildMeshes()) {
+      m.renderingGroupId = G_WORLD;
+      if (this.shadows) m.receiveShadows = true;
+    }
+    const plan = WORLD.plan({ stageId: st.stageId, seed: st.seed ?? 1, env: st.env ?? st.theme, mood: st.mood ?? 'day', width: st.stageWidth, terrain: st.terrain });
+    const P = plan.profile, mood = plan.mood;
+    this.moodTint = Color3.White();
+    this.setSky(plan.sky[0], plan.sky[1], plan.sky[2]);
+    // neblina de profundidade na cor do horizonte (ou na do perfil): o longe some aos poucos, o plano do jogo fica nítido
+    this.scene.fogMode = Scene.FOGMODE_LINEAR;
+    const fogBase = Color3.FromHexString(plan.sky[2]);
+    this.scene.fogColor = P.fog.color ? Color3.Lerp(fogBase, Color3.FromHexString(P.fog.color), P.roof ? 1 : 0.45) : fogBase;
+    this.scene.fogStart = DIST * P.fog.start;
+    this.scene.fogEnd = DIST * P.fog.end;
+    // sol pela hora do dia, tingido pela região; vem do lado do astro no céu
+    const sunCol = Color3.FromHexString(P.sun);
+    this.sun.diffuse = mood === 'night' ? Color3.Lerp(sunCol, Color3.FromHexString('#8a9cff'), 0.7) : mood === 'dusk' ? Color3.Lerp(sunCol, Color3.FromHexString('#ffb070'), 0.65) : sunCol;
+    this.sun.intensity = mood === 'night' ? 0.3 : mood === 'dusk' ? 0.5 : 0.45;
+    const u = plan.celestial.u;
+    this.sun.direction = new Vector3(-(u - 0.5) * 1.3, -0.72, -0.5).normalize();
+    // luz ambiente com a cor do céu em cima e do chão embaixo (sem escurecer os personagens)
+    this.baseAmbient = P.roof ? 0.88 : 0.8;
+    this.ambient.intensity = this.baseAmbient;
+    this.ambient.diffuse = Color3.Lerp(Color3.White(), Color3.FromHexString(plan.sky[1]), 0.22);
+    this.ambient.groundColor = Color3.Lerp(Color3.White(), Color3.FromHexString(P.floor.near), 0.3);
+    // o que está longe recebe essa mesma luz assada nas cores (sem custo de luz por pixel)
+    const d = this.sun.direction, a = this.ambient, sI = this.sun.intensity, aI = a.intensity;
+    const bake = {
+      toLight: [-d.x, -d.y, -d.z] as [number, number, number],
+      sun: [this.sun.diffuse.r * sI, this.sun.diffuse.g * sI, this.sun.diffuse.b * sI] as [number, number, number],
+      sky: [a.diffuse.r * aI, a.diffuse.g * aI, a.diffuse.b * aI] as [number, number, number],
+      ground: [a.groundColor.r * aI, a.groundColor.g * aI, a.groundColor.b * aI] as [number, number, number],
+    };
+    this.world = new WorldScene(this.scene, this.bank, st, {
+      dist: DIST, groups: { world: G_WORLD, front: G_FX }, tier: this.profile.tier, maxLights: this.maxLights, envLights: this.envLights,
+      particles: this.profile.tier === 'low' ? 140 : this.profile.tier === 'medium' ? 240 : 380, bake,
+    });
   }
 
   private build(st: BackdropState): void {
@@ -479,7 +553,15 @@ export class BabylonCore implements Renderer3D {
 
   render(st: BackdropState): void {
     if (!this.ready()) return;
-    if (st.stageId !== this.stageId) { this.stageId = st.stageId; this.build(st); }
+    // nova fase (ou mesma fase com outra semente/tamanho, como os andares da Torre): remonta o cenário
+    const key = `${st.stageId}:${st.seed ?? 0}:${st.stageWidth}:${st.env ?? st.theme}`;
+    if (key !== this.stageId) {
+      this.stageId = key;
+      if (this.background === 'procedural') this.buildProcedural(st); else this.build(st);
+    }
+    const now = performance.now();
+    const dt = this.lastNow ? Math.min(0.1, (now - this.lastNow) / 1000) : 1 / 60;
+    this.lastNow = now;
     const vw = VIEW_W, vh = VIEW_H;
     // câmera: o plano z = 0 coincide com a área visível do mundo (com zoom no celular)
     this.camera.fov = 2 * Math.atan((vh / 2) / DIST);
@@ -526,6 +608,13 @@ export class BabylonCore implements Renderer3D {
     }
     // sol acompanha a câmera (de cima, da esquerda e da frente)
     this.sun.position.set(cx - 300, -cy + 700, 450);
+    // mundo procedural: setores, vento, luzes do ambiente, céu, partículas; relâmpago clareia a cena
+    if (this.world) {
+      this.world.update(dt, st, cx, cy, vw, vh);
+      const f = this.world.lightning;
+      this.ambient.intensity = this.baseAmbient + f * 0.5;
+      this.sky.color.set(1 + f * 0.8, 1 + f * 0.8, 1 + f, 1);
+    }
     for (const w of this.terrain?.water ?? []) {
       const t = w.diffuseTexture as Texture | null;
       if (t) t.uOffset = (st.time * 0.05) % 1;

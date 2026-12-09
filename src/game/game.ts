@@ -236,7 +236,7 @@ export class Game implements GameApi {
     ];
     if (floor % 5 === 0) waves.push({ triggerX: 1100, enemies: [{ enemyId: floor % 10 === 0 ? r.boss : r.elite, count: 1 }] });
     const stage: StageDef = {
-      id: 'tower', name: `Torre Infinita · Andar ${floor}`, width, depth: 150, theme: r.theme,
+      id: 'tower', name: `Torre Infinita · Andar ${floor}`, width, depth: 150, theme: r.theme, seed: 900 + floor,
       terrain: r.theme === 'cave' || r.theme === 'castle' ? generateTerrain(900 + floor, width, 0.8) : generateJungle(900 + floor, width, 1 + Math.min(3, Math.floor(floor / 10)), r.theme),
       level, power: 1 + (level - 1) * 0.105, mood: floor % 3 === 2 ? 'dusk' : floor % 3 === 0 ? 'night' : 'day',
       spawn: { x: 90, y: 75 }, npcs: [],
@@ -327,7 +327,9 @@ export class Game implements GameApi {
     }
     return {
       id: `ev_${boss.key}_${phase}`, name: `${boss.name} · Fase ${phase}/${EVENT_PHASES} · ${D.name}`, width, depth: 150,
-      theme: boss.theme, pano: `pano_my_${boss.key}`, terrain: generateTerrain(seed, width, 0.8),
+      theme: boss.theme, pano: `pano_my_${boss.key}`, terrain: generateTerrain(seed, width, 0.8), seed,
+      // ambiente 3D próprio: o Rei Lich luta no Reino dos Mortos
+      env: boss.key === 'lich_king' ? 'undead' : undefined,
       level: this.progress.level + D.levelAdd + Math.floor(phase / 2), power: 1, hpMul: D.hpMul, atkMul: D.atkMul,
       mood: boss.tier === 'myth' ? 'night' : undefined,
       spawn: { x: 120, y: 75 }, npcs: [],

@@ -107,6 +107,7 @@ const THEME_COLORS: Record<SceneryTheme, [string, string]> = {
   village: ['#8fc8f0', '#6aa048'], forest: ['#a8dcc4', '#3f8a45'], swamp: ['#9ab4a0', '#4f6a3a'],
   ruins: ['#f2a07b', '#c8b490'], desert: ['#9fd0ec', '#e0b478'], cave: ['#2a2638', '#5a5474'],
   snow: ['#b0d4f0', '#eef6fc'], volcano: ['#5a2220', '#ff6a2a'], castle: ['#33264f', '#5a5670'], sky: ['#8cc8f4', '#ffffff'],
+  undead: ['#1c2a2a', '#7affb0'],
 };
 
 function layoutButtons(): void {
