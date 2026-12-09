@@ -8,7 +8,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
-    "sim": "esbuild tools/sim/balance.ts --bundle --platform=node --outfile=node_modules/.cache/balance.cjs --log-level=error && node node_modules/.cache/balance.cjs"
+    "sim": "esbuild tools/sim/balance.ts --bundle --platform=node --outfile=node_modules/.cache/balance.cjs --log-level=error && node node_modules/.cache/balance.cjs",
+    "test:3d": "node tools/test3d.cjs",
+    "models": "python3 -I tools/make_models.py"
   },
   "devDependencies": {
     "@types/three": "^0.169.0",
@@ -16,6 +18,8 @@
     "vite": "5.4.11"
   },
   "dependencies": {
+    "@babylonjs/core": "9.37.1",
+    "@babylonjs/loaders": "9.37.1",
     "three": "^0.169.0"
   }
 }

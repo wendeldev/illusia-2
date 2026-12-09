@@ -16,7 +16,7 @@ import { drawCanopy, drawChests, drawDecor, drawWater } from './art/jungle';
 import { rollChest } from './loot';
 import { drawSprite, drawSpriteH, frameCount, hasSprite, spriteHeight, spritesReady } from '../engine/sprites';
 import { Scenery } from './art/scenery';
-import type { BackdropState } from '../engine/backdrop3d';
+import type { BackdropState } from '../engine/render3d/state';
 import { npcLook, npcPose, playerLook, playerPose, type ActionAnim } from './art/poses';
 import { bar, text } from './draw';
 import type { Progress } from './progress';

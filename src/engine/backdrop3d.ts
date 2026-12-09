@@ -1,4 +1,4 @@
-// Modo 3D (abra o jogo com ?3d), em Three.js:
+// Núcleo 3D de reserva, em Three.js (o padrão é o Babylon.js, em render3d/babylon):
 // - fundo: céu, panorama, nuvens, fileira de árvores/ruínas e névoa a distâncias reais da câmera (paralaxe pela
 //   perspectiva), com o brilho colorido dos poderes;
 // - terreno: cada degrau do chão e cada plataforma é um bloco com espessura (frente, topo e laterais);
@@ -14,51 +14,18 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import type { BackdropSpec } from '../game/art/scenery';
 import { platTile, PX_TILES, TILE_W } from '../game/art/ground';
-import type { SceneryTheme, TerrainSeg } from '../types';
 import { spriteSource } from './sprites';
 import { VIEW_H, VIEW_W } from './view';
 
-/** Distância da câmera ao plano do jogo (z = 0), em px lógicos. Com ela, o plano z = 0 coincide com a tela. */
-const FOV = 40;
-const DIST = (360 / 2) / Math.tan((FOV / 2) * Math.PI / 180);
-/** Camada com paralaxe p (0..1, 1 = anda junto com o chão) fica em z = -DIST · (1/p − 1). */
-const depthOf = (p: number) => -DIST * (1 / p - 1);
-const CAM_REST = 160;
-const MAX_LIGHTS = 3;
+import { CAM_REST, DIST, depthOf, FOV, GROUND_D, MAX_FX, MAX_LIGHTS, MAX_PARTICLES, PLAT_D, WORLD_BOTTOM,
+  type BackdropState, type Renderer3D } from './render3d/state';
 
-export interface BackdropLight { x: number; y: number; color: string; power: number }
+export type { BackdropLight, BackdropState } from './render3d/state';
 
-export interface BackdropState {
-  stageId: string;
-  stageWidth: number;
-  camX: number;
-  camY: number;
-  time: number;
-  shakeX: number;
-  shakeY: number;
-  spec: () => BackdropSpec;
-  lights: BackdropLight[];
-  theme: SceneryTheme;
-  terrain: { ground: TerrainSeg[]; platforms: TerrainSeg[]; water?: { x0: number; x1: number; y: number; kind?: string }[] };
-  /** partículas: x, y (chão), z (altura), d (profundidade), vida, tamanho, cor */
-  particles: { x: number; y: number; z: number; d?: number; life: number; maxLife: number; size: number; color: string }[];
-  /** ondas de choque (anel no chão) */
-  effects: { kind: 'ring'; x: number; y: number; dir: number; radius: number; color: string; life: number; maxLife: number }[];
-  /** halos de luz na frente dos personagens (poderes, projéteis, tiros) */
-  halos: { x: number; y: number; r: number; color: string; a: number }[];
-}
-
-const MAX_PARTICLES = 700;
-const MAX_FX = 24;
-
-/** Profundidade do topo dos blocos (para dentro da tela) e fundo do chão. */
-const GROUND_D = 90;
-const PLAT_D = 56;
-const WORLD_BOTTOM = 580;
-
-export class Backdrop3D {
+/** Núcleo 3D em Three.js (reserva do núcleo Babylon.js; abra com ?engine=three). */
+export class Backdrop3D implements Renderer3D {
+  readonly core = 'three' as const;
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 10, DIST * 40);

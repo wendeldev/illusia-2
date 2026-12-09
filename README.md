@@ -13,27 +13,59 @@ npm run build    # gera a versão final em dist/ (pode hospedar em qualquer site
 
 Para depurar, abra com `?debug` e use `window.__game` no console.
 
-## Modo 3D (Three.js, padrão)
+## Modo 3D — núcleo Babylon.js (padrão)
 
 O jogo abre em 3D por padrão. Para o modo 2D (mais leve), abra com `?2d` no endereço
-(ex.: `https://wendeldev.github.io/illusia-2/?2d`); sem WebGL o jogo também fica em 2D. A cena 3D é do Three.js
-(`src/engine/backdrop3d.ts`):
+(ex.: `https://wendeldev.github.io/illusia-2/?2d`); sem WebGL o jogo também fica em 2D.
+
+O 3D da engine passa por um contrato único (`src/engine/render3d/state.ts`, interface `Renderer3D`): a cada quadro o
+mundo entrega o estado da cena (câmera, cenário, terreno, luzes dos poderes, partículas) e desenha personagens num
+canvas 2D pedido com `beginActors()`. Dois núcleos implementam esse contrato:
+
+- **Babylon.js** (`src/engine/render3d/babylon/`) — o núcleo padrão:
+  - `core.ts`: `Engine`, `Scene`, câmera em perspectiva (o plano do jogo coincide com a tela), luz ambiente, sol
+    pela hora do dia, 3 luzes dos poderes, neblina de profundidade, brilho (bloom) e acabamento de cinema;
+  - `terrain25d.ts`: terreno 2.5D em blocos (frente, topo e laterais) a partir dos segmentos das fases, lagos,
+    gerador de terreno procedural (`generateTerrain25D`) e cordilheiras procedurais (`createMountainRange`);
+  - `models.ts`: modelos **GLB/glTF 2.0** com cache e instâncias (`ModelLibrary`); o carregador glTF só é baixado
+    quando um modelo é pedido;
+  - `assets.ts`: texturas das pranchas, blocos em potência de 2 e geometria juntada em lotes;
+  - `lab.ts`: ambiente de teste 3D.
+- **Three.js** (`src/engine/backdrop3d.ts`) — reserva: abra com `?engine=three`. Também entra sozinho se o Babylon
+  não conseguir iniciar. `?engine=auto` volta ao padrão (a escolha pelo endereço fica salva no aparelho).
+
+O que aparece na cena (nos dois núcleos):
 - **Fundo**: céu, panorama, nuvens, fileira de árvores/ruínas e névoa a distâncias reais da câmera (a paralaxe vem
   da perspectiva). Poderes, projéteis e tiros dos chefes acendem um brilho colorido no cenário ao fundo.
-- **Terreno**: cada degrau do chão e cada plataforma é um bloco com espessura: frente com os blocos de pixel art,
-  topo indo para dentro da tela e laterais nos degraus.
+- **Terreno**: cada degrau do chão e cada plataforma é um bloco com espessura; lagos (água, pântano, areia movediça,
+  gelo e lava) são superfícies deitadas com ondas.
 - **Personagens, monstros, NPCs, objetos, escadas e portais**: desenhados pelo mesmo código 2D numa camada própria
   (`World.layer3d`), que entra na cena por cima do terreno e é iluminada pelas luzes dos poderes.
-- **Efeitos**: as partículas (faíscas, poeira, brilhos) são pontos de luz que voam também em profundidade; as ondas
-  de choque são anéis de luz no chão; poderes, projéteis e tiros ganham um halo de luz na frente dos personagens.
+- **Efeitos**: partículas que voam também em profundidade, ondas de choque no chão e halos de luz nos poderes.
 - Os desenhos dos poderes, números, textos e menus continuam no canvas 2D, por cima, com o fundo transparente.
-O Three.js só é baixado no modo 3D. Sem WebGL, o jogo segue em 2D.
 
-Acabamento visual do 3D (`src/engine/backdrop3d.ts`): brilho (bloom) em poderes, portais, lava e itens; filtro de
-cinema (cor mais viva, contraste e vinheta); neblina de profundidade; luz do sol que muda com o clima da fase (dia,
-entardecer, noite, caverna); e superfície dos lagos (água, pântano, areia movediça, gelo e lava) desenhada no chão 3D,
-com ondas. No menu do personagem o botão **✨** escolhe a qualidade: **Auto** (desliga o brilho se o aparelho ficar
-abaixo de 40 fps), **Alto** (sempre ligado) ou **Leve** (sempre desligado). A escolha fica salva no aparelho.
+**Celular e tablet** (`src/engine/render3d/quality.ts`): o núcleo escolhe um nível de qualidade pelo aparelho
+(memória, núcleos, toque, tela) — leve, médio ou alto — e ajusta a resolução interna sozinho pelo fps (desce abaixo
+de 45 fps, sobe com folga). Funciona em WebGL 2 e, em Android antigo, em WebGL 1 (`?webgl1` força, para teste).
+Texturas que repetem são em potência de 2, malhas do cenário são juntadas e congeladas, e o contexto WebGL perdido
+(troca de app no Android) é recuperado. `?quality=low|medium|high` força um nível.
+
+No menu do personagem o botão **✨** escolhe o brilho: **Auto** (desliga se o aparelho ficar abaixo de 40 fps),
+**Alto** (sempre ligado) ou **Leve** (sempre desligado). A escolha fica salva no aparelho.
+
+### Ambiente de teste 3D
+
+Abra com `?lab3d` (ex.: `https://wendeldev.github.io/illusia-2/?lab3d`): céu, chão, terreno 2.5D procedural,
+lagos, três cordilheiras procedurais, árvores, moitas e pedras em GLB (`public/models/`, gerados por
+`npm run models`), sol com sombras (nos aparelhos que aguentam) e botões de dia, entardecer e noite. Arrastar anda
+e gira a câmera; pinça ou roda do mouse aproxima. O painel mostra fps, versão do WebGL, nível de qualidade e
+resolução.
+
+### Testes do 3D
+
+`npm run build && npm run test:3d` abre o jogo num Chromium sem tela e confere, sem erros no console: Babylon.js no
+PC, reserva Three.js, Android (Pixel 7), tablet (Galaxy Tab S4), WebGL 1 e o ambiente de teste com os modelos GLB.
+Precisa do pacote `playwright` com o Chromium instalado.
 
 ## Controles
 
