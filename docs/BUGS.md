@@ -22,7 +22,7 @@ P0: trava o jogo ou perde progresso. P1: atrapalha toda partida. P2: atrapalha �
 | P2 | ↑ e E juntos pulavam uma fase do evento | A troca de fase era pedida duas vezes | `src/game/game.ts`: ignora o segundo pedido | `test:bugs` |
 | P2 | Inimigos entravam nos blocos de pedra | A separação entre inimigos não olhava as paredes | `src/game/world.ts`; o mesmo erro existia nos ajudantes invocados pelos chefes | `test:bugs`, `test:fuzz` |
 | P2 | O traje do Guerreiro dava bônus à Maga e ao Assassino | Os atributos não conferiam a classe do item | `src/game/stats.ts` | `test:bugs` |
-| P1 | Personagem, chão e cenário borrados no celular (o HUD ficava nítido) | A resolução interna era contada em pixels CSS: 280 linhas esticadas para 840 numa tela de densidade 3. Além disso, com o fps baixo ela caía ainda mais, mesmo quando isso não deixava o jogo mais rápido | `src/engine/render3d/quality.ts`: a resolução sai dos pixels reais da tela, com limite por nível de aparelho, e só fica baixa se o fps melhorar; `babylon/core.ts` e `backdrop3d.ts` usam a mesma conta | `test:bugs` (3 testes) |
+| P1 | Personagem, chão e cenário borrados no celular (o HUD ficava nítido) | A resolução interna era contada em pixels CSS: 280 linhas esticadas para 840 numa tela de densidade 3. O canvas também nascia escondido, com 300×150, e continuava assim se a tela não girasse e o fps fosse bom. Além disso, com o fps baixo ela caía ainda mais, mesmo quando isso não deixava o jogo mais rápido | `src/engine/render3d/quality.ts`: a resolução sai dos pixels reais da tela, com limite por nível de aparelho, e só fica baixa se o fps melhorar; `babylon/core.ts` e `backdrop3d.ts` usam a mesma conta | `test:bugs` (3 testes), `test:touch` (3 testes) |
 | P3 | Subir de nível depois de morrer enchia a vida do derrotado | A vida era recalculada mesmo com o personagem morto | `src/game/world.ts` | `test:bugs` |
 | P3 | Botão de toque ficava desenhado como apertado ao voltar para o jogo | O botão não era solto ao perder o foco (a direção já era) | `src/engine/input.ts`: `releaseAll()` | `test:bugs` |
 
@@ -49,7 +49,7 @@ O `npm run sim` usa sorteio sem semente e varia entre execuções do mesmo códi
 4. A Ivy fala em 9 regiões, mas o jogo tem 10, e o Reino dos Mortos não tem missão.
 5. Itens deixados no chão se perdem ao sair pelo portal.
 6. Os baús das fases voltam a cada entrada, e chefes que invocam ajudantes permitem ganhar experiência sem limite.
-7. Trajes que só o Guerreiro usa caem para todas as classes.
+7. ~~Trajes que só o Guerreiro usa caem para todas as classes.~~ Resolvido: Maga e Assassino recebem um equipamento da classe.
 8. O contador "N / 100" da bolsa não limita nada.
 
 ## Suspeitas não confirmadas

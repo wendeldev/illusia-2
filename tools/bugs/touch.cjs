@@ -67,6 +67,19 @@ const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swifts
       check('sem erros na página', !errors.length, errors.join(' | '));
     }
 
+    // ── nitidez: com o fps bom (nada muda a resolução depois), o canvas 3D tem que cobrir a tela ──
+    for (const quality of ['low', 'medium', 'high']) {
+      const { page } = await open(`?debug&quality=${quality}`);
+      await page.waitForFunction(() => window.__game.world.layer3d, null, { timeout: 20000 });
+      const r = await page.evaluate(async () => {
+        window.__game.world.layer3d.adaptive.tick = () => 60;
+        await new Promise((ok) => setTimeout(ok, 1500));
+        const c = document.getElementById('bg3d');
+        return { tela: Math.round(innerHeight * devicePixelRatio), jogo: c.height, escala: window.__game.world.layer3d.adaptive.scale };
+      });
+      check(`imagem nítida no celular (${quality})`, r.jogo >= Math.min(r.tela, 550), JSON.stringify(r));
+    }
+
     // ── memória: trocar de fase muitas vezes não acumula recursos 3D ──
     {
       const { page, errors } = await open('?debug&engine=auto');

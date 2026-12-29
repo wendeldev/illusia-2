@@ -1,6 +1,7 @@
 import { getClass, getEnemy, getItem, getNpc, MAP_PORTAL, type ClassDef } from '../data';
 import { slotSkills } from './skillslots';
-import { EVENT_ITEMS, rollEnemyDrops, type Drop } from './loot';
+import { autoEquip, EVENT_ITEMS, rollEnemyDrops, type Drop } from './loot';
+import { fitForClass } from './wear';
 import { bagItem } from '../data/items';
 import type { SoundName } from '../engine/audio';
 import type { StatKey } from '../data/goals';
@@ -1183,9 +1184,12 @@ export class World {
       this.hooks.vibrate(200);
     }
     for (const d of e.def.drops ?? []) {
-      if (Math.random() < d.chance && !pr.owned.includes(d.itemId)) {
-        pr.owned.push(d.itemId);
-        this.hooks.toast(`Obtido: ${getItem(d.itemId).name}`);
+      const id = fitForClass(d.itemId, pr.classId);
+      if (id && Math.random() < d.chance && !pr.owned.includes(id)) {
+        pr.owned.push(id);
+        const on = autoEquip(pr, id);
+        if (on) this.refreshStats();
+        this.hooks.toast(`${on ? 'Equipado' : 'Obtido'}: ${getItem(id).name}`);
       }
     }
     this.gainExp(exp, false);

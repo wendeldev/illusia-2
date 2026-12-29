@@ -100,6 +100,8 @@ export class BabylonCore implements Renderer3D {
   private colorCtx: CanvasRenderingContext2D | null = null;
   private disposed = false;
   private camTarget = new Vector3();
+  /** tamanho na tela para o qual a resolução interna foi calculada */
+  private fitted = { w: 0, h: 0 };
   /** mundo procedural da fase (fundo, plano intermediário e complementos do chão) */
   world: WorldScene | null = null;
   readonly background: 'procedural' | 'classic';
@@ -249,6 +251,18 @@ export class BabylonCore implements Renderer3D {
     const base = internalRatio(this.quality, this.profile, window.innerWidth, window.innerHeight);
     const ratio = Math.max(0.5, base * this.adaptive.scale);
     this.engine.setHardwareScalingLevel(1 / ratio);
+  }
+
+  /**
+   * O canvas nasce escondido (sem tamanho: 300×150) e só aparece quando o núcleo fica pronto; isso não dispara
+   * 'resize'. Sem conferir aqui, o jogo ficava em 300×150 até a tela girar ou o fps cair.
+   */
+  private fitCanvas(): void {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    if (!w || !h || (w === this.fitted.w && h === this.fitted.h)) return;
+    this.fitted = { w, h };
+    this.engine.resize();
+    this.applyResolution();
   }
 
   private setupPipeline(): void {
@@ -557,6 +571,7 @@ export class BabylonCore implements Renderer3D {
 
   render(st: BackdropState): void {
     if (!this.ready()) return;
+    this.fitCanvas();
     // nova fase (ou mesma fase com outra semente/tamanho, como os andares da Torre): remonta o cenário
     const key = `${st.stageId}:${st.seed ?? 0}:${st.stageWidth}:${st.env ?? st.theme}`;
     if (key !== this.stageId) {

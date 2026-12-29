@@ -12,6 +12,8 @@ export interface Progress {
   gold: number;
   owned: string[];
   equipped: Partial<Record<Slot, string>>;
+  /** true = o traje aparece; false = aparecem as peças de roupa (o último equipado; os bônus dos dois valem) */
+  costumeOn?: boolean;
   cleared: string[];
   /** estado das missões: ativa (com contagem) ou entregue */
   quests: Record<string, QuestState>;
@@ -108,6 +110,7 @@ function sanitize(raw: Dict): Progress {
   p.classId = typeof raw.classId === 'string' ? raw.classId : undefined;
   p.skillSlots = isObj(raw.skillSlots) ? Object.fromEntries(Object.entries(raw.skillSlots).filter((e) => Array.isArray(e[1])).map(([c, ids]) => [c, (ids as unknown[]).map((id) => (typeof id === 'string' ? id : ''))])) : undefined;
   p.eventsCleared = counts(raw.eventsCleared);
+  p.costumeOn = typeof raw.costumeOn === 'boolean' ? raw.costumeOn : undefined;
   p.goals = undefined;
   if (isObj(raw.goals)) {
     const g = raw.goals;
