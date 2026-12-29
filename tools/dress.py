@@ -244,7 +244,7 @@ def regions(i):
     # gola da capa: meio dos ombros, na altura do queixo
     sh = np.argwhere(np.isin(out, [CODE['chest'], CODE['shoulder'], CODE['sash']]))
     neck = [round(float(sh[:, 1].mean()), 1), int(sh[:, 0].min())] if len(sh) else [W / 2, chin + 1]
-    return {'code': out, 'tone': tone, 'hood': hood, 'htone': htone, 'head': [round(tx, 1), top], 'neck': neck, 'size': (W, H)}
+    return {'code': out, 'tone': tone, 'hood': hood, 'htone': htone, 'head': [round(tx, 1), top], 'neck': neck, 'size': (W, H), 'span': span}
 
 
 def rle(code, tone):
@@ -294,7 +294,11 @@ def ramp(name):
 HEADS = {'mage': (8, 19, (19, 7, 31, 24), (16, 35, 19)), 'assassin': (4, 27, (14, 13, 31, 34), (12, 35, 26))}
 
 
-def head_hood(cls):
+def head_codes(cls):
+    return head_hood(cls, True)
+
+
+def head_hood(cls, raw=False):
     n = 'pd_' + cls
     back, chin, (ox0, oy0, ox1, oy1), (mx0, mx1, mh) = HEADS[cls]
     ref = np.asarray(sprite(n)).astype(int)
@@ -313,6 +317,8 @@ def head_hood(cls):
         ball = 0.62 - 0.32 * ((y - hy) - 0.45 * (x - hx)) / rad
         code[y, x] = CODE['hoodTrim'] if rim else CODE['hood']
         tone[y, x] = 0 if edge and not rim else int(np.clip(round((ball + (lum[y, x] - 150) / 500) * (TONES - 1)), 1, TONES - 1))
+    if raw:
+        return code
     at = []
     for i in range(len(ATLAS[n]['frames'])):
         a = np.asarray(sprite(n, i)).astype(int)
@@ -329,7 +335,11 @@ def head_hood(cls):
     return {'w': W, 'h': H, 'hood': rle(code, tone), 'at': at, 'gloves': [gloves(cls, i) for i in range(len(at))], 'head': [round(float(np.argwhere(hm & (Y <= top + 1))[:, 1].mean()), 1), top]}
 
 
-def gloves(cls, i):
+def glove_codes(cls, i):
+    return gloves(cls, i, True)
+
+
+def gloves(cls, i, raw=False):
     """Luvas da Maga e do Assassino: a pele em volta do punho da frente (grip.json) e da mão de trás (paperdoll.json)."""
     a = np.asarray(sprite('pd_' + cls, i)).astype(int)
     H, W = a.shape[:2]
@@ -349,6 +359,8 @@ def gloves(cls, i):
     lum = 0.35 * r + 0.5 * g + 0.15 * b
     # contorno escuro colado na luva acompanha a cor dela
     code = np.where(m, CODE['hand'], 0)
+    if raw:
+        return code
     tone = np.clip(np.round((lum - 60) / 170 * (TONES - 1)), 0, TONES - 1).astype(int)
     return rle(code, tone)
 

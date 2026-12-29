@@ -16,7 +16,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { platTile, PX_TILES, TILE_W } from '../game/art/ground';
 import { deviceProfile, internalRatio, qualitySettings } from './render3d/quality';
-import { spriteSource } from './sprites';
+import { groundTexture, sceneHdSettled, spriteSource } from './sprites';
 import { VIEW_H, VIEW_W } from './view';
 
 import { CAM_REST, DIST, depthOf, FOV, GROUND_D, MAX_FX, MAX_LIGHTS, MAX_PARTICLES, PLAT_D, WORLD_BOTTOM,
@@ -164,7 +164,7 @@ export class Backdrop3D implements Renderer3D {
     if (!t) {
       t = new THREE.Texture(img);
       t.colorSpace = THREE.SRGBColorSpace;
-      t.magFilter = THREE.NearestFilter;
+      t.magFilter = /\/hd\//.test(img.src) ? THREE.LinearFilter : THREE.NearestFilter;
       t.minFilter = THREE.LinearFilter;
       t.generateMipmaps = false;
       t.needsUpdate = true;
@@ -268,7 +268,7 @@ export class Backdrop3D implements Renderer3D {
     const cl = spriteSource('layer_clouds');
     if (sp.clouds && cl) {
       const p = 0.08, L = this.layer(p, -8, 1);
-      const w = cl.w * 1.6, h = cl.h * 1.6;
+      const w = (cl.w / cl.k) * 1.6, h = (cl.h / cl.k) * 1.6;
       for (let k = -2; k * w < st.stageWidth * p + VIEW_W * 3 + st.time * 8 + 2000; k++) {
         const m = this.quad('layer_clouds', k * w, sp.panoTop + 4, w + 1, h, { opacity: 0.9 });
         if (m) L.add(m);
@@ -292,7 +292,7 @@ export class Backdrop3D implements Renderer3D {
         const s = spriteSource(name);
         if (!s) continue;
         const p = 0.7, L = this.layer(p, -speed, 3);
-        const w = s.w * 1.8, h = s.h * 1.8;
+        const w = (s.w / s.k) * 1.8, h = (s.h / s.k) * 1.8;
         for (let k = -3; k * w < st.stageWidth * p + VIEW_W * 3 + 4000; k++) {
           const m = this.quad(name, k * w, 276 + dy - h * 0.5, w + 1, h, { opacity: alpha, tint });
           if (m) L.add(m);
@@ -314,6 +314,20 @@ export class Backdrop3D implements Renderer3D {
     if (hit) return hit;
     const src = spriteSource(name);
     if (!src) return null;
+    // chão em alta resolução: mesma unidade de UV (1 bloco), então só muda a repetição da textura
+    const part = mode === 'top' ? 'surf' : name.endsWith('_fill') ? 'body' : 'top';
+    const hd = groundTexture(name, part);
+    if (hd) {
+      const t = new THREE.CanvasTexture(hd.canvas);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = part === 'top' ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+      t.anisotropy = 4;
+      const tall = part === 'body' ? Math.round((TILE_W * src.h) / src.w) / TILE_W : 1;
+      t.repeat.set(1 / hd.blocks, part === 'top' ? 1 : tall / (hd.blocks * hd.aspect));
+      this.tileTex.set(key, t);
+      return t;
+    }
     const c = document.createElement('canvas');
     c.width = src.w; c.height = src.h;
     const g = c.getContext('2d')!;
@@ -515,11 +529,11 @@ export class Backdrop3D implements Renderer3D {
 
   /** Pronto para desenhar (prancha de cenário carregada)? */
   ready(): boolean {
-    return !!spriteSource('layer_clouds');
+    return !!spriteSource('layer_clouds') && sceneHdSettled();
   }
 
   render(st: BackdropState): void {
-    if (!spriteSource('layer_clouds')) return; // prancha de cenário ainda carregando
+    if (!this.ready()) return; // prancha de cenário ainda carregando
     if (st.stageId !== this.stageId) { this.stageId = st.stageId; this.build(st); }
     const vw = VIEW_W, vh = VIEW_H;
     // câmera: o plano z = 0 coincide com a área visível do mundo (com zoom no celular)

@@ -8,12 +8,13 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
-import { spriteSource } from '../../sprites';
+import { groundTexture, spriteSource } from '../../sprites';
 
 /** Cache de texturas por cena. */
 export class TextureBank {
   private atlases = new Map<HTMLImageElement, Texture>();
   private tiles = new Map<string, Texture>();
+  private grounds = new Map<string, { tex: Texture; blocks: number; aspect: number }>();
   private misc = new Map<string, Texture>();
   constructor(private scene: Scene) {}
 
@@ -22,7 +23,7 @@ export class TextureBank {
     let t = this.atlases.get(img);
     if (!t) {
       const tex = new DynamicTexture('atlas:' + (img.currentSrc || img.src).split('/').pop(), { width: img.naturalWidth || img.width, height: img.naturalHeight || img.height },
-        this.scene, false, Constants.TEXTURE_NEAREST_LINEAR);
+        this.scene, false, /\/hd\//.test(img.src) ? Constants.TEXTURE_BILINEAR_SAMPLINGMODE : Constants.TEXTURE_NEAREST_LINEAR);
       const g = tex.getContext() as unknown as CanvasRenderingContext2D;
       g.clearRect(0, 0, img.width, img.height);
       g.drawImage(img, 0, 0);
@@ -82,6 +83,26 @@ export class TextureBank {
     return tex;
   }
 
+  /** Textura do chão em alta resolução (ver groundTexture): filtrada, nítida de perto e sem cintilar de longe. */
+  ground(name: string, part: 'top' | 'body' | 'surf'): { tex: Texture; blocks: number; aspect: number } | null {
+    const key = `hd:${name}:${part}`;
+    const hit = this.grounds.get(key);
+    if (hit) return hit;
+    const src = groundTexture(name, part);
+    if (!src) return null;
+    const tex = new DynamicTexture(key, { width: src.canvas.width, height: src.canvas.height }, this.scene, true, Constants.TEXTURE_TRILINEAR_SAMPLINGMODE);
+    (tex.getContext() as unknown as CanvasRenderingContext2D).drawImage(src.canvas, 0, 0);
+    tex.update(true);
+    tex.wrapU = Texture.WRAP_ADDRESSMODE;
+    tex.wrapV = part === 'top' ? Texture.CLAMP_ADDRESSMODE : Texture.WRAP_ADDRESSMODE;
+    tex.anisotropicFilteringLevel = 4;
+    tex.hasAlpha = part === 'top';
+    const made = { tex, blocks: src.blocks, aspect: src.aspect };
+    this.grounds.set(key, made);
+    this.tiles.set(key, tex);
+    return made;
+  }
+
   /** Textura desenhada por código (brilho radial, anel, ondinhas, céu...). */
   drawn(key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, opts: { wrap?: boolean; alpha?: boolean } = {}): Texture {
     const hit = this.misc.get(key);
@@ -133,6 +154,7 @@ export class TextureBank {
 
   dispose(): void {
     for (const m of [this.atlases, this.tiles, this.misc] as Map<unknown, Texture>[]) { m.forEach((t) => t.dispose()); m.clear(); }
+    this.grounds.clear();
   }
 }
 

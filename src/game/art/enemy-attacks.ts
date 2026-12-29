@@ -61,21 +61,6 @@ export function drawEnemyHazards(ctx: CanvasRenderingContext2D, ai: EnemyAI, tim
   }
 }
 
-/** Escudo da defesa, na frente do inimigo. */
-export function drawGuard(ctx: CanvasRenderingContext2D, e: Enemy, time: number): void {
-  if (e.state !== 'guard' || e.dead) return;
-  const { top, bottom } = enemyBox(e);
-  const x = e.x + e.facing * e.radius * 0.9, y = (top + bottom) / 2, h = (bottom - top) * 0.55;
-  ctx.save();
-  glow(ctx, x, y, h * 1.3, '#9fd3ff', 0.5);
-  ctx.strokeStyle = `rgba(190,225,255,${0.75 + Math.sin(time * 20) * 0.15})`;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.ellipse(x, y, 8, h, 0, e.facing > 0 ? -Math.PI / 2 : Math.PI / 2, e.facing > 0 ? Math.PI / 2 : Math.PI * 1.5);
-  ctx.stroke();
-  ctx.restore();
-}
-
 /** Aviso dos ataques novos. Retorna false se o ataque usa o aviso antigo. */
 export function drawAiTelegraph(ctx: CanvasRenderingContext2D, e: Enemy, k: number, time: number): boolean {
   const a = e.def.abilities![e.ability];
