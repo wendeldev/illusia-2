@@ -130,7 +130,7 @@ export interface DropDef {
 export type EnemyShape = 'blob' | 'beast' | 'golem' | 'flyer' | 'mushroom';
 
 /** Ataques especiais de inimigos. Todos têm aviso (windup) antes de acontecer. */
-export type AbilityDef =
+export type AbilityDef = (
   /** pancada no chão: onda de choque em volta do inimigo */
   | { kind: 'slam'; radius: number; damageMul: number; windup: number; cooldown: number }
   /** investida em linha reta */
@@ -138,7 +138,27 @@ export type AbilityDef =
   /** disparos (esporos, pedras, bolas de fogo...) */
   | { kind: 'shoot'; count: number; spread: number; speed: number; damageMul: number; windup: number; cooldown: number; color: string; range: number }
   /** chama ajudantes */
-  | { kind: 'summon'; enemyId: string; count: number; windup: number; cooldown: number };
+  | { kind: 'summon'; enemyId: string; count: number; windup: number; cooldown: number }
+  /** salta sobre o jogador e bate no chão ao cair */
+  | { kind: 'leap'; radius: number; height: number; range: number; damageMul: number; windup: number; cooldown: number }
+  /** onda correndo pelo chão (pular desvia); chefes mandam para os dois lados */
+  | { kind: 'wave'; speed: number; range: number; damageMul: number; windup: number; cooldown: number; color: string }
+  /** quedas marcadas no chão, `gap` px entre elas */
+  | { kind: 'rain'; count: number; gap: number; damageMul: number; windup: number; cooldown: number; color: string }
+  /** tiros um atrás do outro, mirando de novo a cada um */
+  | { kind: 'volley'; count: number; speed: number; range: number; damageMul: number; windup: number; cooldown: number; color: string }
+  /** tiros para todos os lados */
+  | { kind: 'burst'; count: number; speed: number; range: number; damageMul: number; windup: number; cooldown: number; color: string }
+  /** nuvem que fica no chão causando dano */
+  | { kind: 'zone'; radius: number; duration: number; damageMul: number; windup: number; cooldown: number; color: string }
+  /** some e reaparece ao lado do jogador, já preparando um golpe */
+  | { kind: 'blink'; windup: number; cooldown: number; color: string }
+) & {
+  /** esperteza mínima para usar (0 a 1, cresce com o nível da fase) */
+  iq?: number;
+  /** só a partir desta fase do chefe */
+  phase?: number;
+};
 
 export interface EnemyDef {
   id: string;
@@ -203,6 +223,8 @@ export interface WaveDef {
   /** a onda começa quando o jogador passa deste X */
   triggerX: number;
   enemies: { enemyId: string; count: number }[];
+  /** horda: grupos que entram um a um conforme os anteriores caem */
+  reserves?: { enemyId: string; count: number }[][];
 }
 
 export type SceneryTheme =

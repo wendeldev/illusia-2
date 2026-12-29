@@ -13,6 +13,24 @@ const shoot = (color: string, count = 3, spread = 0.35, damageMul = 0.8, cooldow
 const summon = (enemyId: string, count = 2, cooldown = 12, windup = 1.0): AbilityDef =>
   ({ kind: 'summon', enemyId, count, windup, cooldown });
 
+const leap = (radius: number, damageMul = 1.3, windup = 0.55, cooldown = 6, height = 90, range = 260): AbilityDef =>
+  ({ kind: 'leap', radius, damageMul, windup, cooldown, height, range });
+const wave = (color: string, damageMul = 1.1, windup = 0.75, cooldown = 7, speed = 210, range = 260): AbilityDef =>
+  ({ kind: 'wave', color, damageMul, windup, cooldown, speed, range });
+const rain = (color: string, count = 5, damageMul = 1.0, cooldown = 8, gap = 62, windup = 0.8): AbilityDef =>
+  ({ kind: 'rain', color, count, damageMul, cooldown, gap, windup });
+const volley = (color: string, count = 3, damageMul = 0.65, cooldown = 6, speed = 220, range = 400, windup = 0.6): AbilityDef =>
+  ({ kind: 'volley', color, count, damageMul, cooldown, speed, range, windup });
+const burst = (color: string, count = 10, damageMul = 0.8, cooldown = 9, speed = 130, range = 330, windup = 0.9): AbilityDef =>
+  ({ kind: 'burst', color, count, damageMul, cooldown, speed, range, windup });
+const zone = (color: string, radius = 44, damageMul = 0.5, cooldown = 9, duration = 3.5, windup = 0.6): AbilityDef =>
+  ({ kind: 'zone', color, radius, damageMul, cooldown, duration, windup });
+const blink = (color: string, cooldown = 8, windup = 0.5): AbilityDef => ({ kind: 'blink', color, cooldown, windup });
+/** só os mais espertos usam (iq de 0 a 1, ver smarts() em enemy-ai.ts) */
+const smart = (iq: number, a: AbilityDef): AbilityDef => ({ ...a, iq });
+/** golpe guardado para a 2ª ou a 3ª fase do chefe */
+const from = (phase: number, a: AbilityDef): AbilityDef => ({ ...a, phase });
+
 /** Inimigo comum: valores padrão por formato. */
 function mob(id: string, name: string, shape: EnemyDef['shape'], color: string, extra: Partial<EnemyDef> = {}): EnemyDef {
   const base: Record<EnemyDef['shape'], Omit<EnemyDef, 'id' | 'name' | 'shape' | 'color'>> = {
@@ -210,4 +228,52 @@ for (const b of MYTHIC_BOSSES) {
   ENEMIES.push(boss(bossId(b.key), b.name, 'golem', b.color, b.color, [
     shoot(b.color, myth ? 9 : 7, 0.9, 0.95, 3.5), slam(myth ? 130 : 115, 1.8), charge(520, 1.7), summon(minionId(b.key, b.key.length % 6), 3, 14),
   ], { hp: myth ? 2400 : 1700, atk: myth ? 38 : 32, def: 10, exp: 2400, gold: 1800, enrage: true, bossAnim: `my_${b.key}`, sprite: `boss_my_${b.key}_idle`, spriteScale: 1 }));
+}
+
+// ── Repertório: cada formato aprende golpes novos conforme as fases avançam ──
+for (const e of ENEMIES) {
+  if (e.boss) continue;
+  const add = (...a: AbilityDef[]) => { e.abilities = [...(e.abilities ?? []), ...a]; };
+  if (e.shape === 'blob') add(leap(36, 1.15), smart(0.6, zone(e.color, 34, 0.45, 11, 2.5)));
+  if (e.shape === 'beast') add(smart(0.22, leap(30, 1.2, 0.45, 5.5, 70)));
+  if (e.shape === 'golem') add(smart(0.25, wave(e.color)), smart(0.6, leap(60, 1.4, 0.8, 9, 110)));
+  if (e.shape === 'flyer') add(smart(0.4, volley(e.color, 3, 0.5, 7)));
+  if (e.shape === 'mushroom') add(smart(0.2, zone(e.color)), smart(0.5, volley(e.color, 3, 0.55, 6)));
+}
+// almas e espectros atravessam a tela; cavaleiros investem
+const EXTRA: Record<string, AbilityDef[]> = {
+  wailing_ghost: [blink('#9fffc0', 12)], gargoyle: [smart(0.5, blink('#c49bff', 10))],
+  dark_armor: [charge(340, 1.0, 0.7, 11)], cursed_knight: [charge(360, 0.9, 0.75, 12)],
+
+  // chefes intermediários: um golpe novo na metade da luta
+  alpha_wolf: [from(2, leap(44, 1.3, 0.55, 6))],
+  toad_king: [from(2, zone('#c0e060', 52))],
+  iron_sentinel: [from(2, wave('#ffd36b', 1.2))],
+  minotaur_warrior: [from(2, leap(70, 1.5, 0.7, 7, 110))],
+  scarab: [from(2, volley('#5ff0e0', 4))],
+  crystal_golem: [from(2, leap(60, 1.4, 0.6, 7, 110))],
+  yeti: [from(2, wave('#bfe4ff', 1.2)), from(3, leap(80, 1.5, 0.7, 8, 120))],
+  salamander: [from(2, leap(60, 1.4, 0.6, 7)), from(3, wave('#ffb040', 1.2))],
+  night_knight: [blink('#c49bff', 10), from(2, wave('#c49bff', 1.2))],
+  griffin: [blink('#ffe08a', 9), from(2, rain('#ffe08a', 5)), from(3, burst('#ffe08a', 10))],
+  bone_colossus: [from(2, wave('#9fffc0', 1.2)), from(3, rain('#e8e0c8', 5))],
+  banshee: [blink('#9fffc0', 8), from(2, burst('#9fffc0', 10)), from(3, volley('#7affb0', 5))],
+
+  // chefes de região: a 2ª e a 3ª fase da vida mudam a luta
+  moss_guardian: [from(2, wave('#9ff0a0', 1.1)), from(3, rain('#9ff0a0', 5))],
+  plague_shroom: [zone('#b08ae0', 50), from(2, burst('#c49bff', 10)), from(3, blink('#c49bff', 8))],
+  iron_colossus: [from(2, leap(95, 1.6, 0.75, 7, 120)), from(3, wave('#ff9a3c', 1.3))],
+  golden_jackal: [from(2, blink('#ffe08a', 7)), from(3, burst('#ffd36b', 12))],
+  fungus_king: [from(2, wave('#ff9ac8', 1.2)), from(3, rain('#ff9ac8', 7))],
+  frost_ancient: [volley('#dff4ff', 4), from(2, zone('#bfe4ff', 56)), from(3, rain('#dff4ff', 7))],
+  lava_lord: [from(2, rain('#ff9a3c', 7, 1.1)), from(3, wave('#ff7a2a', 1.3))],
+  shadow_beast: [volley('#c49bff', 4), from(2, leap(100, 1.6, 0.7, 6, 130)), from(3, burst('#c49bff', 12))],
+  storm_emperor: [blink('#ffe08a', 8), from(2, rain('#ffe08a', 7, 1.1, 7)), from(3, burst('#ffe08a', 12))],
+  ancient_lich: [blink('#7affb0', 7), from(2, rain('#7affb0', 7, 0.9)), from(2, wave('#7affb0', 1)), from(3, burst('#7affb0', 12, 0.7)), from(3, zone('#7affb0', 60))],
+};
+for (const e of ENEMIES) if (EXTRA[e.id]) e.abilities = [...(e.abilities ?? []), ...EXTRA[e.id]];
+for (const b of MYTHIC_BOSSES) {
+  const e = ENEMIES.find((x) => x.id === bossId(b.key))!;
+  const agile = b.key === 'valkyrie' || b.key === 'fallen_archangel' || b.key === 'lich_king' || b.key === 'abyss_demon';
+  e.abilities!.push(agile ? blink(b.color, 8) : leap(100, 1.6, 0.75, 7, 120), from(2, rain(b.color, 7, 1.1)), from(2, wave(b.color, 1.2)), from(3, burst(b.color, 12)));
 }

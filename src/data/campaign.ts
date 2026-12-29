@@ -56,6 +56,28 @@ function moodFor(theme: SceneryTheme, s: number): Mood {
   return 'night';
 }
 
+/**
+ * Hordas: grupos extras que entram conforme os anteriores caem. A penúltima onda de cada fase é a horda grande;
+ * nas regiões mais avançadas as outras ondas também ganham reforço. `tier` = região (0 a 9).
+ */
+export function hordeFor(roster: string[], tier: number, s: number, w: number, waveCount: number, seed: number): WaveDef['reserves'] {
+  const big = w === waveCount - 2;
+  const squads = big ? 1 + Math.floor((tier + (s >= 6 ? 2 : 0)) / 5) : tier >= 3 && w % 2 === 1 && w < waveCount - 1 ? 1 : 0;
+  if (!squads || (tier === 0 && s === 1)) return undefined;
+  const size = Math.min(4, 2 + Math.floor((tier + s / 3) / 4));
+  const kinds = Math.min(roster.length, 1 + Math.floor((s + tier) / 2));
+  return Array.from({ length: squads }, (_, q) => {
+    const counts = new Map<string, number>();
+    for (let k = 0; k < size; k++) {
+      let id = roster[Math.floor(rand(seed + w * 31 + q * 7 + k) * kinds)];
+      if (HEAVY(id) && (counts.get(id) ?? 0) >= 1) id = roster[0];
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return [...counts].map(([enemyId, count]) => ({ enemyId, count }));
+  });
+}
+const HEAVY = (id: string) => id.includes('golem') || id === 'dark_armor' || id === 'cursed_knight';
+
 function makeStage(r: number, s: number): StageDef {
   const region = REGIONS[r];
   const n = r * STAGES_PER_REGION + s; // 1..100
@@ -84,9 +106,9 @@ function makeStage(r: number, s: number): StageDef {
         counts.set(id, (counts.get(id) ?? 0) + 1);
       }
       // golens são lentos e fortes: no máximo 2 por onda
-      for (const [id, c] of counts) enemies.push({ enemyId: id, count: id.includes('golem') || id === 'dark_armor' || id === 'cursed_knight' ? Math.min(c, 2) : c });
+      for (const [id, c] of counts) enemies.push({ enemyId: id, count: HEAVY(id) ? Math.min(c, 2) : c });
     }
-    waves.push({ triggerX, enemies });
+    waves.push({ triggerX, enemies, reserves: isFinal ? undefined : hordeFor(region.roster, r, s, w, waveCount, n * 131) });
   }
   const isLast = n === REGIONS.length * STAGES_PER_REGION;
   const nextR = Math.floor(n / STAGES_PER_REGION), nextS = (n % STAGES_PER_REGION) + 1;
