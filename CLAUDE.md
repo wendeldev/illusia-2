@@ -20,3 +20,5 @@
   `src/game/procgen/` (sem Babylon); o desenho fica em `src/engine/render3d/babylon/world/`. Peças novas: tipo em
   `KitType`/`KIT_SIZE` (`profiles.ts`) + construtor em `kit.ts`. Depois de mexer: `npm run test:world`.
   `?seed=N` muda a composição, `?bg=classic` volta ao cenário antigo. Gameplay e colisões não dependem dele.
+- Bugs corrigidos e pendências: `docs/BUGS.md`. Depois de mexer na lógica: `npm run test:bugs` (regressões) e
+  `npm run test:fuzz` (jogador automático em todas as fases); toque: `npm run build && npm run test:touch`.

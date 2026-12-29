@@ -47,6 +47,12 @@ export class Sfx {
     this.unlockListeners = [];
   }
 
+  /** App em segundo plano: para o som (a música continuaria tocando com a tela apagada). */
+  setBackground(hidden: boolean): void {
+    if (!this.ctx) return;
+    (hidden ? this.ctx.suspend() : this.ctx.resume()).catch(() => {});
+  }
+
   /** Chama `fn` quando o áudio estiver liberado (na hora, se já estiver). */
   onUnlock(fn: (ctx: AudioContext) => void): void {
     if (this.ctx) fn(this.ctx);
