@@ -38,6 +38,7 @@ NEAREST = Image.NEAREST
 # ── leitura do atlas já montado (public/sprites/mythic.webp) ──
 ATLAS = json.load(open(os.path.join(ROOT, 'src', 'data', 'atlas.json')))
 SHEETS = {}
+GRIP = json.load(open(os.path.join(ROOT, 'src', 'data', 'grip.json')))
 
 
 def sprite(name, frame=0):
@@ -178,14 +179,25 @@ class Body:
         return warp(cv, global_m(fr))
 
     def weapon_frame(self, kind, wimg, fr, wf):
-        hx, hy = self.boxes(fr['f'])['hand']
+        # mesma pegada do jogo (src/data/grip.json): cabo dentro do punho e os dedos por cima (recorte do punho)
+        px, py = GRIP['fist'][self.cls][fr['f']]
+        ox, oy = self.origin(fr['f'])
+        hx, hy = ox + px, oy + py
         g = self.H0 / DOLL_H
         sc = WEAPON_LEN.get(kind, 42) * g / math.hypot(*wimg.size)
         ww, wh = wimg.size[0] * sc, wimg.size[1] * sc
         img = wimg.resize((max(1, round(ww)), max(1, round(wh))), NEAREST)
-        # pivô no cabo (embaixo à esquerda do desenho)
-        local = mul(tr(hx + wf['t'], hy), mul(ro(wf['w']), tr(-img.size[0] * 0.14, -img.size[1] * 0.88)))
-        return warp(img, mul(global_m(fr), local))
+        gx, gy = GRIP['grip'][kind]
+        d = math.hypot(*img.size)
+        slide = tr(wf['t'] * img.size[0] / d, -wf['t'] * img.size[1] / d)   # a haste corre dentro da mão
+        local = mul(tr(hx, hy), mul(ro(wf['w']), mul(slide, tr(-img.size[0] * gx, -img.size[1] * gy))))
+        G = global_m(fr)
+        out = warp(img, mul(G, local))
+        cx = G[0][0] * hx + G[0][1] * hy + G[0][2]
+        cy = G[1][0] * hx + G[1][1] * hy + G[1][2]
+        r = GRIP['fistR'][self.cls]
+        ImageDraw.Draw(out).ellipse((cx - r, cy - r, cx + r - 1, cy + r - 1), fill=(0, 0, 0, 0))
+        return out
 
 
 ORDER = ['cape', 'body', 'face', 'hair', 'pants', 'boots', 'armor', 'gloves', 'weapon', 'halo']

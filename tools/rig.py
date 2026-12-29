@@ -94,20 +94,26 @@ def body_rig(cls):
 def weapon_rig(style):
     w = lambda ws, ts=None: [{'w': a, 't': (ts[i] if ts else 0)} for i, a in enumerate(ws)]
     base = {
-        'idle': w([-8, -6, -4, -6]),
-        'walk': w([-10, -6, -2, -6, -10, -6, -2, -6]),
-        'run': w([-40, -42, -44, -42, -40, -42, -44, -42]),
-        'jump': w([-20, -35, -45, -45]),
-        'fall': w([-30, -25, -20, -25]),
+        # espada em guarda à frente: a lâmina nunca passa na frente do rosto
+        'idle': w([2, 4, 6, 4]),
+        'walk': w([8, 11, 14, 11, 8, 11, 14, 11]),
+        'run': w([26, 28, 30, 28, 26, 28, 30, 28]),
+        'jump': w([22, 16, 10, 8]),
+        'fall': w([10, 14, 18, 16]),
         'hurt': w([20, 30, 25, 10]),
         'death': w([30, 50, 80, 110, 130, 135, 135, 135]),
     }
     if style == 'staff':
         base.update({
-            'idle': w([-25, -24, -22, -24]),
-            'atk1': w([-30, -40, 10, 30, 20, 0], [0, -2, 4, 7, 5, 2]),
-            'atk2': w([-60, -90, -110, -20, 30, 0]),
-            'atk3': w([-60, -90, -120, -160, -200, -250, -300, -340], [0, 0, 0, 2, 2, 2, 0, 0]),
+            # cajado seguro pelo meio da haste, quase em pé e com a joia longe do rosto
+            'idle': w([-16, -15, -13, -15]),
+            'walk': w([-12, -9, -6, -9, -12, -9, -6, -9]),
+            'run': w([10, 12, 14, 12, 10, 12, 14, 12]),
+            'jump': w([2, 0, -4, -4]),
+            'fall': w([-4, 0, 4, 2]),
+            'atk1': w([-30, -40, 10, 30, 20, 0], [5, 5, 4, 7, 5, 2]),
+            'atk2': w([-60, -90, -110, -20, 30, 0], [5, 7, 7, 4, 2, 0]),
+            'atk3': w([-60, -90, -120, -160, -200, -250, -300, -340], [5, 7, 7, 5, 3, 2, 1, 0]),
         })
     elif style == 'spear':
         base.update({
@@ -118,13 +124,23 @@ def weapon_rig(style):
     else:  # golpes cortantes (espada, machado, adaga)
         base.update({
             'atk1': w([-110, -130, -40, 40, 55, 20]),
-            'atk2': w([50, 60, -10, -90, -100, -40]),
+            'atk2': w([50, 60, -10, -90, -100, -8]),
             'atk3': w([-100, -140, -200, -260, -320, -380, 20, 30]),
+            'death': w([30, 45, 56, 46, 46, 46, 46, 46]),   # ajoelhado: a lâmina deita no chão em vez de entrar nele
+        })
+    if style == 'dagger':  # pegada invertida: lâmina baixa à frente parado, para trás (junto ao braço) correndo
+        base.update({
+            'idle': w([62, 64, 66, 64]),
+            'walk': w([62, 66, 70, 66, 62, 66, 70, 66]),
+            'run': w([-158, -156, -154, -156, -158, -156, -154, -156]),
+            'jump': w([-150, -154, -158, -158]),
+            'fall': w([-158, -154, -150, -152]),
+            'death': w([30, 50, 80, 110, 130, 135, 135, 135]),
         })
     return base
 
 
-STYLE_OF = {'sword': 'slash', 'axe': 'slash', 'dagger': 'slash', 'spear': 'spear', 'staff': 'staff'}
+STYLE_OF = {'sword': 'slash', 'axe': 'slash', 'dagger': 'dagger', 'spear': 'spear', 'staff': 'staff'}
 CLASSES = ['warrior', 'assassin', 'mage']
 
 
@@ -132,6 +148,6 @@ def full_rig():
     return {
         'anims': [[n, c] for n, c in ANIMS], 'fps': FPS, 'loop': sorted(LOOP),
         'body': {c: body_rig(c) for c in CLASSES},
-        'weapon': {s: weapon_rig(s) for s in ('slash', 'spear', 'staff')},
+        'weapon': {s: weapon_rig(s) for s in ('slash', 'dagger', 'spear', 'staff')},
         'styleOf': STYLE_OF,
     }

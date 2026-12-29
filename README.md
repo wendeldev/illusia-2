@@ -208,6 +208,12 @@ o corpo sem equipamento.
 aparece apagada na bolsa e não pode ser equipada. Ao trocar de classe, equipa a melhor arma da nova classe (ou a inicial:
 Espada de Treino, Cajado Comum, Adaga Comum). Machados e lanças saíram do jogo (saves antigos: viram espadas da mesma raridade).
 
+**Pegada das armas** (`src/data/grip.json`): o punho da frente medido em cada quadro do corpo e de cada traje e o ponto
+do cabo em cada tipo de arma. A arma gira em torno do punho e a mão é desenhada de novo por cima do cabo. Espada em
+guarda à frente, cajado seguro pelo meio da haste, adaga baixa parado e invertida (lâmina para trás) correndo e pulando;
+na escada a arma vai para as costas. Os ângulos por animação ficam em `weapon_rig` (`tools/rig.py` → `src/data/rig.json`).
+Prancha nova de corpo, traje ou arma: medir a pegada de novo em `grip.json`.
+
 **Tamanhos padrão** (`SIZE` e `HALO_BOX` em `src/game/art/layers.ts`, em px da tela, iguais nas 3 classes e nas 8
 raridades): personagem 56 px de altura; espada, machado, lança e cajado 42 px de comprimento (adaga 30);
 aura 52×20; halo cabe numa caixa de 34×24, centrado no rosto e 3 px acima do cabelo. Aura e capa só aparecem
