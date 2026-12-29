@@ -35,7 +35,7 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline';
 import { Scene } from '@babylonjs/core/scene';
-import { spriteSource } from '../../sprites';
+import { sceneHdSettled, spriteSource } from '../../sprites';
 import { VIEW_H, VIEW_W } from '../../view';
 import { AdaptiveResolution, deviceProfile, internalRatio, qualitySettings, type DeviceProfile, type QualitySettings } from '../quality';
 import { CAM_REST, DIST, depthOf, FOV, MAX_FX, MAX_LIGHTS, MAX_PARTICLES, type BackdropState, type Renderer3D } from '../state';
@@ -484,7 +484,7 @@ export class BabylonCore implements Renderer3D {
     const cl = spriteSource('layer_clouds');
     if (sp.clouds && cl) {
       const p = 0.08, L = this.layer(p, -8), b = new Map<HTMLImageElement, QuadBatch>();
-      const w = cl.w * 1.6, h = cl.h * 1.6;
+      const w = (cl.w / cl.k) * 1.6, h = (cl.h / cl.k) * 1.6;
       for (let k = -2; k * w < st.stageWidth * p + VIEW_W * 3 + st.time * 8 + 2000; k++) this.sprite(b, 'layer_clouds', k * w, sp.panoTop + 4, w + 1, h);
       this.flush(L, b, 1, Color3.White(), 0.9);
     }
@@ -505,7 +505,7 @@ export class BabylonCore implements Renderer3D {
         const s = spriteSource(name);
         if (!s) continue;
         const p = 0.7, L = this.layer(p, -speed), b = new Map<HTMLImageElement, QuadBatch>();
-        const w = s.w * 1.8, h = s.h * 1.8;
+        const w = (s.w / s.k) * 1.8, h = (s.h / s.k) * 1.8;
         for (let k = -3; k * w < st.stageWidth * p + VIEW_W * 3 + 4000; k++) this.sprite(b, name, k * w, 276 + dy - h * 0.5, w + 1, h);
         this.flush(L, b, 4, tint, alpha);
       }
@@ -566,7 +566,7 @@ export class BabylonCore implements Renderer3D {
   // ───────────────────────── quadro ─────────────────────────
 
   ready(): boolean {
-    return !this.disposed && !!spriteSource('layer_clouds');
+    return !this.disposed && !!spriteSource('layer_clouds') && sceneHdSettled();
   }
 
   render(st: BackdropState): void {

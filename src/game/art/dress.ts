@@ -2,7 +2,7 @@
 // (regiões e tons de src/data/dress.json, gerado por tools/dress.py). O quadro vestido fica guardado: só é montado
 // na primeira vez que aparece com aquela combinação de peças.
 import DATA from '../../data/dress.json';
-import { spriteSource } from '../../engine/sprites';
+import { hdMask, spriteSource } from '../../engine/sprites';
 
 interface DressFrame { w: number; h: number; body: number[]; hood: number[]; head: [number, number]; neck: [number, number] }
 const D = DATA as unknown as { regions: string[]; tones: number; frames: DressFrame[]; ramps: Record<string, [string, string]>;
@@ -37,20 +37,71 @@ const FROM: Record<string, [keyof Outfit, 0 | 1]> = {
   arm: ['arms', 0], hand: ['arms', 0], pants: ['pants', 0], boot: ['boots', 0], cuff: ['boots', 1], hood: ['hood', 0], hoodTrim: ['hood', 1],
 };
 
-const HORN = ['l....', 'ml...', 'mml..', 'dmml.', '.dmm.', '..dm.'];
-/** ponta do capuz de pano, caída para trás */
-const TIP = ['...kkkkk.', '.kkmmmllk', 'kdmmmmmll', 'kddmmmmmm', 'kdddmmmmm', '.kddkdmmm', '..kk.kddm', '......kkd'];
-const CROWN = ['.l..l..l.', '.l..l..l.', 'mllmllmlm', 'mmmmmmmmm', 'dmmdmmdmm'];
+/** Tabela fina de tons para a alta resolução. */
+const FINE = 64;
+const fine = (hex: string): RGB[] => { const r = parse(hex); return Array.from({ length: FINE }, (_, i) => shade(r, i / (FINE - 1))); };
+/** Cores de cada região com as peças usadas (nulo = fica como no corpo). */
+const colorsOf = (o: Outfit, tab: (hex: string) => RGB[]): (RGB[] | null)[] => D.regions.map((name) => {
+  const [slot, side] = FROM[name], icon = o[slot];
+  const ramp = !icon ? undefined : slot === 'hood' ? HOODS[icon]?.ramp : D.ramps[icon];
+  return ramp ? tab(ramp[side]) : null;
+});
+const canvasOf = (w: number, h: number): HTMLCanvasElement => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+
+/** Pinta o quadro em alta resolução pela máscara de regiões; `base` = com o corpo junto (senão, só as peças). */
+function paintHd(body: string, fi: number, o: Outfit, base: boolean): HTMLCanvasElement | null {
+  const m = hdMask(body, fi), src = spriteSource(body, fi);
+  if (!m || !src || src.k === 1) return null;
+  const t = canvasOf(m.w, m.h), g = t.getContext('2d', { willReadFrequently: true }), c = canvasOf(m.w, m.h), out = c.getContext('2d');
+  if (!g || !out) return null;
+  g.drawImage(m.img, m.x, m.y, m.w, m.h, 0, 0, m.w, m.h);
+  const mask = g.getImageData(0, 0, m.w, m.h).data;
+  g.clearRect(0, 0, m.w, m.h);
+  if (base) g.drawImage(src.img, src.x, src.y, src.w, src.h, 0, 0, m.w, m.h);
+  const im = g.getImageData(0, 0, m.w, m.h), px = im.data;
+  const colors = colorsOf(o, fine), hoodAt = D.regions.indexOf('hood');
+  for (let i = 0; i < px.length; i += 4) {
+    const code = mask[i] & 15, hood = mask[i] >> 4;
+    let c2 = code ? colors[code - 1]?.[(mask[i + 1] * (FINE - 1) + 127) / 255 | 0] : undefined;
+    if (c2 && !base) px[i + 3] = 255;
+    if (hood && o.hood) { c2 = colors[hoodAt + hood - 1]?.[(mask[i + 2] * (FINE - 1) + 127) / 255 | 0]; px[i + 3] = 255; }
+    if (c2) { px[i] = c2[0]; px[i + 1] = c2[1]; px[i + 2] = c2[2]; }
+  }
+  out.putImageData(im, 0, 0);
+  return c;
+}
+/** Cópia toda branca (piscar ao levar dano). */
+function whiten(from: HTMLCanvasElement): HTMLCanvasElement {
+  const c = canvasOf(from.width, from.height), g = c.getContext('2d')!;
+  g.drawImage(from, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+/** Peça pintada por cima da Maga e do Assassino (luvas ou capuz), em alta resolução. */
+function overlayHd(body: string, fi: number, o: Outfit, white: boolean): HTMLCanvasElement | null {
+  const key = `hd|${body}|${fi}|${o.arms ?? ''}|${o.hood ?? ''}|${white ? 1 : 0}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const c = paintHd(body, fi, o, false);
+  return c && keep(key, white ? whiten(c) : c);
+}
 
 const cache = new Map<string, HTMLCanvasElement>();
 /** quadros guardados: o corpo tem 56; o limite cobre algumas trocas de peça sem acumular memória */
 const LIMIT = 240;
 
-/** Quadro `fi` do corpo já vestido (mesmo tamanho do quadro). Nulo enquanto a prancha não carregou. */
+/** Quadro `fi` do corpo já vestido (em alta resolução quando a folha já chegou). Nulo enquanto a prancha não carregou. */
 export function dressedFrame(body: string, fi: number, o: Outfit, white = false): HTMLCanvasElement | null {
-  const key = `${body}|${fi}|${o.armor ?? ''}|${o.arms ?? ''}|${o.pants ?? ''}|${o.boots ?? ''}|${o.hood ?? ''}|${white ? 1 : 0}`;
+  const hd = !!hdMask(body, fi);
+  const key = `${hd ? 'hd' : ''}${body}|${fi}|${o.armor ?? ''}|${o.arms ?? ''}|${o.pants ?? ''}|${o.boots ?? ''}|${o.hood ?? ''}|${white ? 1 : 0}`;
   const hit = cache.get(key);
   if (hit) return hit;
+  if (hd) {
+    const from = white ? dressedFrame(body, fi, o) : paintHd(body, fi, o, true);
+    return from && keep(key, white ? whiten(from) : from);
+  }
   const F = D.frames[fi], src = spriteSource(body, fi);
   if (!F || !src) return null;
   const c = document.createElement('canvas');
@@ -66,11 +117,7 @@ export function dressedFrame(body: string, fi: number, o: Outfit, white = false)
     g.fillRect(0, 0, F.w, F.h);
   } else {
     const im = g.getImageData(0, 0, F.w, F.h);
-    const colors = D.regions.map((name) => {
-      const [slot, side] = FROM[name], icon = o[slot];
-      const ramp = !icon ? undefined : slot === 'hood' ? HOODS[icon]?.ramp : D.ramps[icon];
-      return ramp ? table(ramp[side]) : null;
-    });
+    const colors = colorsOf(o, table);
     const paint = (runs: number[], solid: boolean) => {
       let at = 0;
       for (let i = 0; i < runs.length; i += 2) {
@@ -100,10 +147,11 @@ function keep(key: string, c: HTMLCanvasElement): HTMLCanvasElement {
 }
 /** Cópia do desenho de uma peça, alterada por `edit` (guardada). Nula enquanto a prancha não carregou. */
 function edited(key: string, name: string, edit: (d: Uint8ClampedArray, w: number, h: number) => void): HTMLCanvasElement | null {
-  const hit = cache.get(key);
-  if (hit) return hit;
   const src = spriteSource(name);
   if (!src) return null;
+  key += '|' + src.k;
+  const hit = cache.get(key);
+  if (hit) return hit;
   const c = document.createElement('canvas');
   c.width = src.w; c.height = src.h;
   const g = c.getContext('2d');
@@ -152,6 +200,8 @@ export function solidIcon(name: string): HTMLCanvasElement | null {
 export function drawGloves(ctx: CanvasRenderingContext2D, body: string, cls: string, icon: string, fi: number, ox: number, oy: number, white: boolean): void {
   const runs = D.heads[cls]?.gloves[fi], ramp = D.ramps[icon], src = spriteSource(body, fi);
   if (!runs || !ramp || !src) return;
+  const hd = overlayHd(body, fi, { arms: icon }, white);
+  if (hd) { ctx.drawImage(hd, ox, oy, src.w / src.k, src.h / src.k); return; }
   const key = `gloves|${cls}|${fi}|${icon}|${white ? 1 : 0}`;
   let c = cache.get(key);
   if (!c) {
@@ -174,6 +224,13 @@ export function drawGloves(ctx: CanvasRenderingContext2D, body: string, cls: str
 export function drawHeadHood(ctx: CanvasRenderingContext2D, cls: string, icon: string, fi: number, ox: number, oy: number, white: boolean): void {
   const h = D.heads[cls], look = HOODS[icon];
   if (!h || !look) return;
+  const [dx, dy] = h.at[fi] ?? [0, 0], body = 'pd_' + cls, src = spriteSource(body, fi);
+  const hd = overlayHd(body, fi, { hood: icon }, white);
+  if (hd && src) {
+    ctx.drawImage(hd, ox, oy, src.w / src.k, src.h / src.k);
+    stampTop(ctx, icon, ox + dx + h.head[0], oy + dy + h.head[1], white);
+    return;
+  }
   const key = `hood|${cls}|${icon}|${white ? 1 : 0}`;
   let c = cache.get(key);
   if (!c) {
@@ -190,7 +247,6 @@ export function drawHeadHood(ctx: CanvasRenderingContext2D, cls: string, icon: s
     }
     keep(key, c);
   }
-  const [dx, dy] = h.at[fi] ?? [0, 0];
   ctx.drawImage(c, ox + dx, oy + dy);
   stampTop(ctx, icon, ox + dx + h.head[0], oy + dy + h.head[1], white);
 }
@@ -205,16 +261,37 @@ function stampTop(ctx: CanvasRenderingContext2D, icon: string, hx: number, hy: n
   if (!h?.top) return;
   const trim = parse(h.top === 'horns' ? '4a3a28' + '8a7454' + 'c8b48c' + 'ece0c0' + 'fffaf0' : h.ramp[1]);
   const ramp = h.top === 'tip' ? parse(h.ramp[0]) : trim;
-  const tone: Record<string, RGB> = { k: ramp[0], d: ramp[1], m: ramp[2], l: ramp[3] };
-  const put = (rows: string[], x: number, y: number, flip: boolean) => rows.forEach((row, j) => [...row].forEach((ch, i) => {
-    if (ch === '.') return;
-    ctx.fillStyle = white ? '#ffffff' : `rgb(${tone[ch].join(',')})`;
-    ctx.fillRect(x + (flip ? row.length - 1 - i : i), y + j, 1, 1);
-  }));
-  const x = Math.round(hx), y = Math.round(hy);
-  if (h.top === 'tip') put(TIP, x - 15, y + 1, false);
-  else if (h.top === 'crown') put(CROWN, x - 4, y - 3, false);
-  else { put(HORN, x - 11, y - 2, false); put(HORN, x + 7, y - 2, true); }
+  const css = (i: number) => (white ? '#ffffff' : `rgb(${ramp[i].join(',')})`);
+  // contorno escuro e degradê de cima para baixo, no mesmo traço dos desenhos em alta resolução
+  const shape = (y0: number, y1: number, path: () => void, edge?: () => void) => {
+    const g = ctx.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, css(4)); g.addColorStop(0.35, css(3)); g.addColorStop(0.7, css(2)); g.addColorStop(1, css(1));
+    ctx.beginPath(); path(); ctx.closePath();
+    ctx.fillStyle = g; ctx.fill();
+    if (edge) { ctx.beginPath(); edge(); }
+    ctx.strokeStyle = white ? '#ffffff' : '#140e14'; ctx.lineWidth = 0.6; ctx.lineJoin = 'round'; ctx.stroke();
+  };
+  ctx.save();
+  ctx.translate(hx, hy);
+  if (h.top === 'tip') {
+    // ponta do capuz de pano, caída para trás
+    ctx.translate(-15, 1);
+    const tip = () => { ctx.moveTo(7.5, 1); ctx.bezierCurveTo(4.6, -0.2, 0.6, 1, -1, 4); ctx.bezierCurveTo(-1.9, 6.4, -0.6, 8.6, 0.9, 8.4); ctx.bezierCurveTo(2.2, 8, 2.4, 6.4, 3.6, 6); };
+    shape(-1, 10, () => { tip(); ctx.lineTo(8, 7); }, tip);
+  } else if (h.top === 'crown') {
+    ctx.translate(0.5, -3);
+    shape(-1, 5, () => { ctx.moveTo(-4.6, 5); ctx.lineTo(-5, 0.6); ctx.lineTo(-2.6, 2.8); ctx.lineTo(0, -1); ctx.lineTo(2.6, 2.8); ctx.lineTo(5, 0.6); ctx.lineTo(4.6, 5); ctx.quadraticCurveTo(0, 6.2, -4.6, 5); });
+    for (const [x, y, r] of [[-5, 0.4, 0.7], [0, -1.2, 0.9], [5, 0.4, 0.7]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = css(4); ctx.fill(); ctx.stroke(); }
+    if (!white) { ctx.beginPath(); ctx.arc(0, 3.4, 0.95, 0, Math.PI * 2); ctx.fillStyle = '#e0344a'; ctx.fill(); }
+  } else {
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(side < 0 ? -11 : 12, -2); ctx.scale(-side, 1);
+      shape(-1, 6, () => { ctx.moveTo(-0.6, -1); ctx.bezierCurveTo(-1.4, 2.6, 0.2, 5.6, 3.4, 6.6); ctx.lineTo(5.2, 4); ctx.bezierCurveTo(2.6, 3.6, 0.9, 2, -0.6, -1); });
+      ctx.restore();
+    }
+  }
+  ctx.restore();
 }
 
 /** Gola da capa (meio dos ombros) no quadro. */

@@ -78,18 +78,19 @@ def _anchors(cells, cls):
     return k, out
 
 
-def _frames(cells, k, anchors):
+def _frames(cells, k, anchors, hd=1):
     frames = []   # (imagem, ax, ay) com âncora nos pés
     for i, im in enumerate(c for row in cells for c in row):
         bb = im.getchannel('A').getbbox()
         crop = im.crop(bb)
-        sm = crop.resize((max(1, round(crop.size[0] * k)), max(1, round(crop.size[1] * k))), Image.LANCZOS)
+        crop = CC.clean_fringe(crop) if hd > 1 else crop
+        sm = CC.shrink(crop, max(1, round(crop.size[0] * k)), max(1, round(crop.size[1] * k)), hd)
         fx, gy = anchors[i]
         frames.append((sm, round((fx - bb[0]) * k), round((gy - bb[1]) * k)))
     return frames
 
 
-def load(cls='warrior'):
+def load(cls='warrior', hd=1):
     cells = _cells(os.path.join(ROOT, 'assets-src', FILES[cls]), cls)
     k, anchors = _anchors(cells, cls)
-    return _frames(cells, k, anchors)
+    return _frames(cells, k, anchors, hd)

@@ -50,7 +50,7 @@ def _eyes(im):
 EYE_RATIO = 0.51
 
 
-def _frames(rows):
+def _frames(rows, hd=1):
     """Quadros (img, ax, ay) com âncora nos pés: escala pela venda, pés pela base da fileira."""
     ey, fy = _eyes(rows[0][0])
     d, ch = fy - ey, rows[0][0].size[1]
@@ -65,20 +65,21 @@ def _frames(rows):
             if not bb:
                 out.append((Image.new('RGBA', (1, 1)), 0, 0)); continue
             crop = im.crop(bb)
-            sm = crop.resize((max(1, round(crop.size[0] * k)), max(1, round(crop.size[1] * k))), Image.LANCZOS)
+            crop = CC.clean_fringe(crop) if hd > 1 else crop
+            sm = CC.shrink(crop, max(1, round(crop.size[0] * k)), max(1, round(crop.size[1] * k)), hd)
             out.append((sm, round((im.size[0] / 2 - bb[0]) * k), round((ground - bb[1]) * k)))
     return out
 
 
-def load_body():
+def load_body(hd=1):
     move = _cells(os.path.join(DIR, 'body-move.png'), 4)
     combat = _cells(os.path.join(DIR, 'body-combat.png'), 3)
     # a escala de cada prancha pela venda do seu primeiro quadro (de pé)
-    return _frames(move) + _frames(combat)
+    return _frames(move, hd) + _frames(combat, hd)
 
 
-def load_trajes():
-    return {t: _frames(_cells(os.path.join(DIR, f'traje-{t}.png'), 7)) for t in TRAJES}
+def load_trajes(hd=1):
+    return {t: _frames(_cells(os.path.join(DIR, f'traje-{t}.png'), 7), hd) for t in TRAJES}
 
 
 def hand_point(im):

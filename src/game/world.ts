@@ -16,6 +16,8 @@ import { drawTerrain } from './art/ground';
 import { drawCanopy, drawChests, drawDecor, drawWater } from './art/jungle';
 import { rollChest } from './loot';
 import { drawSprite, drawSpriteH, frameCount, hasSprite, spriteHeight, spritesReady } from '../engine/sprites';
+import { drawEnemyArt } from './art/enemy-anim';
+import { drawShot, drawWarning } from './art/enemy-fx';
 import { Scenery } from './art/scenery';
 import type { BackdropState } from '../engine/render3d/state';
 import { npcLook, npcPose, playerLook, playerPose, type ActionAnim } from './art/poses';
@@ -1893,24 +1895,7 @@ export class World {
       }
     }
     for (const sh of this.enemyShots) {
-      const sy = sh.y + 16;
-      if (sh.fx && spritesReady()) {
-        glow(ctx, sh.x, sh.y, 26, sh.color, 0.45);
-        drawSprite(ctx, sh.fx, 0, sh.x, sh.y, Math.sign(sh.vx) || 1, { scale: 0.55, rot: Math.atan2(sh.vy, Math.abs(sh.vx)) * (Math.sign(sh.vx) || 1) });
-        continue;
-      }
-      glow(ctx, sh.x, sy - 16, sh.r * 3, sh.color, 0.5);
-      ctx.fillStyle = sh.color;
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(sh.x, sy - 16, sh.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(sh.x - 2, sy - 18, sh.r * 0.35, 0, Math.PI * 2);
-      ctx.fill();
+      drawShot(ctx, sh, this.time);
     }
     // modo 3D: partículas, ondas de choque e rastros dos golpes são da cena 3D
     for (const pt of this.layer3d ? [] : this.particles) {
@@ -2142,168 +2127,12 @@ export class World {
     drawDoll(ctx, L, p.x, p.y + 1, face, 1, { ...pose, flash: p.flash > 0 }, this.time);
   }
 
-  /** Inimigo em pixel art: um quadro só, animado com quique, preparo, bote e queda. */
-  /** Chefe com animação completa: parado, andar/avançar, ataque 1/2/3, dano e morte. */
-  private drawBossSprite(ctx: CanvasRenderingContext2D, e: Enemy, windup: number): void {
-    const pre = `boss_${e.def.bossAnim}_`;
-    const t = this.time + e.seed;
-    let anim = 'idle', frame = t * 2, sy = 1 + Math.sin(t * 2.5) * 0.015, ox = 0, alpha = 1;
-    if (e.dead) {
-      anim = 'death';
-      const k = 1 - Math.max(0, e.deadTimer) / 1.1;
-      frame = Math.min(frameCount(pre + anim) - 1e-3, k * frameCount(pre + anim) * 1.4);
-      alpha = Math.min(1, (1 - k) * 2.5);
-    } else if (e.hitStun > 0 || e.flash > 0.05) {
-      anim = 'hit'; frame = 0;
-    } else if (e.state === 'ability' || e.strike > 0.5 && e.state === 'recover' && e.ability >= 0 && e.timer > 0.5) {
-      anim = 'atk3';
-      frame = Math.min(frameCount(pre + anim) - 1e-3, windup * frameCount(pre + anim));
-    } else if (e.state === 'charging') {
-      anim = 'walk'; frame = t * 12; ox = e.facing * 3;
-    } else if (e.state === 'windup' || e.strike > 0) {
-      anim = e.atkAlt % 2 ? 'atk2' : 'atk1';
-      const n = frameCount(pre + anim);
-      frame = e.state === 'windup' ? Math.min(n - 1, windup * n * 0.6) : n - 1e-3;
-      if (e.strike > 0) ox = e.facing * e.strike * 8;
-    } else if (e.moving) {
-      anim = 'walk'; frame = t * 4;
-    }
-    const name = pre + anim;
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.beginPath();
-    ctx.ellipse(e.x, e.y, e.radius * 1.6, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    drawSprite(ctx, hasSprite(name) ? name : pre + 'idle', frame, e.x + ox, e.y + 2, e.facing, { sy, alpha, flash: e.flash > 0 && !e.dead });
-  }
-
-  private drawEnemySprite(ctx: CanvasRenderingContext2D, e: Enemy, windup: number): void {
-    const d = e.def;
-    const name = d.sprite!;
-    const t = this.time + e.seed;
-    let sx = 1, sy = 1, ox = 0, oy = 0, rot = 0;
-    if (d.shape === 'blob') {
-      if (e.moving) { const ph = (t * 2.6) % 1; oy = -Math.sin(ph * Math.PI) * 7; sy = ph < 0.12 || ph > 0.9 ? 0.85 : 1.08; sx = 2 - sy; }
-      else { sy = 1 + Math.sin(t * 4) * 0.04; sx = 2 - sy; }
-    } else if (d.shape === 'flyer') {
-      oy = -e.radius * 1.8 + Math.sin(t * 5) * 4;
-      rot = Math.sin(t * 9) * 0.06;
-    } else if (e.moving) {
-      oy = -Math.abs(Math.sin(t * 10)) * 2.5;
-      rot = Math.sin(t * 10) * 0.04;
-    } else {
-      sy = 1 + Math.sin(t * 2.5) * 0.02;
-    }
-    if (windup > 0) { sx *= 1 + windup * 0.12; sy *= 1 - windup * 0.12; ox += Math.sin(t * 70) * windup * 1.5; }
-    if (e.strike > 0) { ox += e.facing * e.strike * e.radius * 0.7; rot += e.facing * 0.12 * e.strike; }
-    let alpha = 1;
-    if (e.dead) {
-      const k = 1 - Math.max(0, e.deadTimer) / 0.5;
-      alpha = 1 - k;
-      rot += -e.facing * k * 0.8;
-      sy *= 1 - k * 0.3;
-    }
-    if (d.shape !== 'flyer') {
-      ctx.fillStyle = 'rgba(0,0,0,0.22)';
-      ctx.beginPath();
-      ctx.ellipse(e.x, e.y, e.radius * 1.1 * (d.spriteScale ?? 1) ** 0.5, 4, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // pernas: quem anda no chão (feras, golens, cogumelos) mexe as patas — a parte de baixo do desenho é cortada em
-    // duas metades (pata de trás e da frente) que sobem e avançam alternadas, enquanto o corpo balança
-    const legged = !e.dead && (d.shape === 'beast' || d.shape === 'golem' || d.shape === 'mushroom') && (e.moving || e.state === 'charging');
-    if (legged) {
-      const h = spriteHeight(name, d.spriteScale ?? 1);
-      const w = h * 1.6;
-      const legH = h * (d.shape === 'beast' ? 0.34 : 0.28);
-      const base = e.y + 1;
-      const fast = e.state === 'charging' ? 16 : d.shape === 'beast' ? 11 : 7;
-      const ph = t * fast;
-      const lift = Math.min(7, h * 0.13), stride = Math.min(7, h * 0.12);
-      const opts = { scale: d.spriteScale, sx, sy, rot, alpha, flash: e.flash > 0 };
-      // corpo (de cima), balançando no ritmo dos passos
-      ctx.save();
-      ctx.beginPath(); ctx.rect(e.x - w, base - h * 1.6, w * 2, h * 1.6 - legH + 1.5); ctx.clip();
-      drawSprite(ctx, name, 0, e.x + ox, base + oy - Math.abs(Math.sin(ph)) * 1.5, e.facing, opts);
-      ctx.restore();
-      // patas: metade de trás e metade da frente, em fases opostas
-      for (const side of [-1, 1]) {
-        const k = side < 0 ? ph : ph + Math.PI;
-        const dx = Math.cos(k) * stride * e.facing, dy = -Math.max(0, Math.sin(k)) * lift;
-        ctx.save();
-        ctx.beginPath();
-        const x0 = side * e.facing < 0 ? e.x - w : e.x;
-        ctx.rect(x0, base - legH, w, legH + 4);
-        ctx.clip();
-        drawSprite(ctx, name, 0, e.x + ox + dx, base + oy + dy, e.facing, opts);
-        ctx.restore();
-      }
-      return;
-    }
-    drawSprite(ctx, name, 0, e.x + ox, e.y + oy + 1, e.facing, { scale: d.spriteScale, sx, sy, rot, alpha, flash: e.flash > 0 });
-  }
-
   /** Aviso no chão antes de um ataque especial: dá tempo de fugir. */
   private drawTelegraph(ctx: CanvasRenderingContext2D, e: Enemy): void {
     const a = e.def.abilities?.[e.ability];
     if (!a) return;
     const k = e.state === 'ability' ? Math.min(1, 1 - Math.max(0, e.timer) / a.windup) : 1;
-    const gy = e.y;
-    ctx.save();
-    switch (a.kind) {
-      case 'slam': {
-        ctx.fillStyle = `rgba(255,60,40,${0.12 + 0.18 * k})`;
-        ctx.strokeStyle = 'rgba(255,80,60,0.9)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(e.x, gy, a.radius, a.radius * 0.22, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(255,60,40,0.3)';
-        ctx.beginPath();
-        ctx.ellipse(e.x, gy, a.radius * k, a.radius * 0.22 * k, 0, 0, Math.PI * 2);
-        ctx.fill();
-        break;
-      }
-      case 'charge': {
-        if (e.state !== 'ability' || !e.target) break;
-        const dir = Math.sign(e.target.x - e.x) || e.facing;
-        const ex = e.target.x + dir * 140, ey = gy;
-        ctx.fillStyle = `rgba(255,60,40,${0.1 + 0.2 * k})`;
-        ctx.strokeStyle = 'rgba(255,80,60,0.8)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(e.x, gy - 26); ctx.lineTo(ex, ey - 26); ctx.lineTo(ex, ey + 2); ctx.lineTo(e.x, gy + 2);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        // setas
-        ctx.fillStyle = 'rgba(255,90,70,0.8)';
-        for (let i = 1; i <= 3; i++) {
-          const t = ((i / 4 + this.time * 1.5) % 1);
-          const ax = e.x + (ex - e.x) * t, ay = gy - 12;
-          ctx.beginPath();
-          ctx.moveTo(ax + dir * 8, ay); ctx.lineTo(ax - dir * 4, ay - 6); ctx.lineTo(ax - dir * 4, ay + 6);
-          ctx.fill();
-        }
-        break;
-      }
-      case 'shoot': {
-        const lift = e.def.shape === 'flyer' ? e.radius * 2.6 : e.radius * 1.2;
-        glow(ctx, e.x + e.facing * e.radius * 0.7, gy - lift, 14 + 20 * k, a.color, 0.6);
-        break;
-      }
-      case 'summon': {
-        ctx.strokeStyle = `rgba(196,155,255,${0.4 + 0.5 * k})`;
-        ctx.lineWidth = 2;
-        for (const side of [-1, 1]) {
-          ctx.beginPath();
-          ctx.ellipse(e.x + side * 60, gy, 16 * k + 4, (16 * k + 4) * 0.4, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        break;
-      }
-    }
-    ctx.restore();
+    drawWarning(ctx, e, a, k, this.time);
   }
 
   private drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy): void {
@@ -2315,8 +2144,9 @@ export class World {
     }
     const abilityK = e.state === 'ability' && e.ability >= 0 ? 1 - Math.max(0, e.timer) / e.def.abilities![e.ability].windup : 0;
     const windupK = e.state === 'windup' ? 1 - Math.max(0, e.timer) / e.def.windup : Math.min(1, abilityK);
-    if (spritesReady() && e.def.bossAnim && hasSprite(`boss_${e.def.bossAnim}_idle`)) this.drawBossSprite(ctx, e, windupK);
-    else if (spritesReady() && hasSprite(e.def.sprite)) this.drawEnemySprite(ctx, e, windupK);
+    if (spritesReady() && (hasSprite(e.def.sprite) || (e.def.bossAnim && hasSprite(`boss_${e.def.bossAnim}_idle`)))) {
+      drawEnemyArt(ctx, e, this.time, windupK, this.terrain.surfacesAt(e.x).find((v) => v >= e.y - 1) ?? e.y);
+    }
     else drawMonster(ctx, e.def.shape, e.x, gy, e.radius, e.def.color, e.facing, {
       t: this.time + e.seed,
       windup: windupK,
