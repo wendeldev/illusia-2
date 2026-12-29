@@ -3,6 +3,7 @@
 import { canvas, fakeCtx, fire, key, seedRandom, store, tap } from './harness';
 import { Input } from '../../src/engine/input';
 import { Game } from '../../src/game/game';
+import { AdaptiveResolution, internalRatio, qualitySettings } from '../../src/engine/render3d/quality';
 import { ENEMIES, EQUIPMENT, getEnemy, getItem, getStage, QUESTS, STAGES } from '../../src/data';
 import { bagItem } from '../../src/data/items';
 import { TRACKS } from '../../src/data/music';
@@ -143,6 +144,45 @@ test('app em segundo plano com o dedo no botão: o botão não fica preso', () =
   ok(g.input.held('attack'), 'o toque não apertou o botão');
   fire('blur');
   ok(!g.input.held('attack'), 'o botão continuou apertado');
+});
+
+test('imagem nítida no celular: resolução interna sai dos pixels reais da tela', () => {
+  const w = window as unknown as { devicePixelRatio: number };
+  const old = w.devicePixelRatio;
+  try {
+    for (const tier of ['low', 'medium', 'high'] as const) for (const [cw, ch, dpr] of [[861, 280, 3], [904, 407, 3], [844, 390, 3], [1280, 800, 2]]) {
+      w.devicePixelRatio = dpr;
+      const p = { android: true, ios: false, touch: true, tablet: ch >= 600, memory: 4, cores: 8, dpr, tier };
+      const q = qualitySettings(tier, p), r = internalRatio(q, p, cw, ch);
+      ok(r >= q.maxPixelRatio && r <= dpr, `${tier} ${cw}x${ch}: razão ${r}`);
+      ok(ch * r >= 550, `${tier} ${cw}x${ch}: só ${Math.round(ch * r)} linhas para ${ch * dpr} da tela`);
+    }
+  } finally { w.devicePixelRatio = old; }
+});
+
+/** Roda a resolução adaptável por `secs` segundos com um fps que depende da escala. */
+function adapt(a: AdaptiveResolution, clock: { t: number }, secs: number, fps: (scale: number) => number): number {
+  const end = clock.t + secs * 1000;
+  let sharp = 0, n = 0;
+  while (clock.t < end) { clock.t += 1000 / fps(a.scale); a.tick(clock.t); n++; if (a.scale >= 0.99) sharp++; }
+  return sharp / n;
+}
+
+test('fps preso a 30 (economia de bateria, processador): a imagem não fica borrada à toa', () => {
+  const a = new AdaptiveResolution(0.3), c = { t: 1 };
+  const sharp = adapt(a, c, 300, () => 30);
+  ok(sharp > 0.85, `nítida em só ${Math.round(sharp * 100)}% do tempo`);
+});
+
+test('placa de vídeo lenta: a resolução ainda desce, mesmo trocando de fase no meio da medida', () => {
+  const gpu = (k: number) => (s: number) => Math.min(60, k / (s * s));
+  const a = new AdaptiveResolution(0.3), c = { t: 1 };
+  adapt(a, c, 60, gpu(15));
+  ok(a.scale < 0.65, `escala ${a.scale}`);
+  const b = new AdaptiveResolution(0.3), d = { t: 1 };
+  adapt(b, d, 3, gpu(40));
+  adapt(b, d, 60, gpu(12));
+  ok(b.scale < 0.65, `trocando de fase: escala ${b.scale}`);
 });
 
 test('↑ e E no mesmo quadro não pulam uma fase do evento', () => {

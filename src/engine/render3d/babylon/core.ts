@@ -37,7 +37,7 @@ import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPi
 import { Scene } from '@babylonjs/core/scene';
 import { spriteSource } from '../../sprites';
 import { VIEW_H, VIEW_W } from '../../view';
-import { AdaptiveResolution, deviceProfile, qualitySettings, type DeviceProfile, type QualitySettings } from '../quality';
+import { AdaptiveResolution, deviceProfile, internalRatio, qualitySettings, type DeviceProfile, type QualitySettings } from '../quality';
 import { CAM_REST, DIST, depthOf, FOV, MAX_FX, MAX_LIGHTS, MAX_PARTICLES, type BackdropState, type Renderer3D } from '../state';
 import { QuadBatch, TextureBank } from './assets';
 import { ModelLibrary } from './models';
@@ -100,6 +100,8 @@ export class BabylonCore implements Renderer3D {
   private colorCtx: CanvasRenderingContext2D | null = null;
   private disposed = false;
   private camTarget = new Vector3();
+  /** tamanho na tela para o qual a resolução interna foi calculada */
+  private fitted = { w: 0, h: 0 };
   /** mundo procedural da fase (fundo, plano intermediário e complementos do chão) */
   world: WorldScene | null = null;
   readonly background: 'procedural' | 'classic';
@@ -244,10 +246,23 @@ export class BabylonCore implements Renderer3D {
 
   // ───────────────────────── configuração ─────────────────────────
 
-  /** Resolução interna = tamanho na tela × (razão máxima do nível × escala adaptável). */
+  /** Resolução interna = tamanho na tela × (razão do nível para esta tela × escala adaptável). */
   private applyResolution(): void {
-    const ratio = Math.max(0.5, this.quality.maxPixelRatio * this.adaptive.scale);
+    const base = internalRatio(this.quality, this.profile, window.innerWidth, window.innerHeight);
+    const ratio = Math.max(0.5, base * this.adaptive.scale);
     this.engine.setHardwareScalingLevel(1 / ratio);
+  }
+
+  /**
+   * O canvas nasce escondido (sem tamanho: 300×150) e só aparece quando o núcleo fica pronto; isso não dispara
+   * 'resize'. Sem conferir aqui, o jogo ficava em 300×150 até a tela girar ou o fps cair.
+   */
+  private fitCanvas(): void {
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
+    if (!w || !h || (w === this.fitted.w && h === this.fitted.h)) return;
+    this.fitted = { w, h };
+    this.engine.resize();
+    this.applyResolution();
   }
 
   private setupPipeline(): void {
@@ -522,7 +537,10 @@ export class BabylonCore implements Renderer3D {
   // ───────────────────────── camada dos personagens ─────────────────────────
 
   beginActors(vw: number, vh: number): CanvasRenderingContext2D {
-    const r = Math.min(2.5, (Math.min(window.devicePixelRatio || 1, 2) * window.innerHeight) / vh) * (this.profile.tier === 'low' ? 0.8 : 1);
+    // no toque, um pixel da camada = um pixel da cena: sem segunda ampliação, o personagem não borra
+    const r = this.profile.touch
+      ? Math.max(1, Math.min(this.profile.tier === 'low' ? 2 : 2.5, this.engine.getRenderHeight(true) / vh))
+      : Math.min(2.5, (Math.min(window.devicePixelRatio || 1, 2) * window.innerHeight) / vh) * (this.profile.tier === 'low' ? 0.8 : 1);
     const W = Math.ceil(vw * r), H = Math.ceil(vh * r);
     const size = this.actorTex?.getSize();
     if (!this.actorTex || !size || size.width !== W || size.height !== H) {
@@ -553,6 +571,7 @@ export class BabylonCore implements Renderer3D {
 
   render(st: BackdropState): void {
     if (!this.ready()) return;
+    this.fitCanvas();
     // nova fase (ou mesma fase com outra semente/tamanho, como os andares da Torre): remonta o cenário
     const key = `${st.stageId}:${st.seed ?? 0}:${st.stageWidth}:${st.env ?? st.theme}`;
     if (key !== this.stageId) {
@@ -670,7 +689,7 @@ export class BabylonCore implements Renderer3D {
    * inLoop: chamado de dentro de engine.runRenderLoop (o próprio Babylon já abre e fecha o quadro).
    */
   frame(inLoop = false): void {
-    const fps = this.adaptive.tick();
+    const fps = this.adaptive.tick(undefined, !!this.pipeline && this.forceBloom === null && this.bloomOn);
     if (fps !== null && this.forceBloom === null && this.bloomOn && fps < 40) this.bloomOn = false;
     if (this.pipeline) {
       const on = this.forceBloom ?? this.bloomOn;
