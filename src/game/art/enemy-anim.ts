@@ -206,11 +206,12 @@ export function drawEnemyArt(ctx: CanvasRenderingContext2D, e: Enemy, time: numb
   if ((e.state as string) === 'guard' && !e.dead) {
     // defesa: arco de luz na frente do corpo
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
     const cy = d.shape === 'flyer' ? e.y - e.radius * 2.6 : e.y - H * 0.48;
-    for (const [lw, a] of [[7, 0.16], [2.5, 0.75]]) {
-      ctx.strokeStyle = `rgba(170,215,255,${a * (0.8 + Math.sin(t * 12) * 0.2)})`; ctx.lineWidth = lw;
+    ctx.globalCompositeOperation = 'source-over';
+    // contorno escuro por baixo: aparece também em fundo claro (Dunas, Picos)
+    for (const [lw, c, a] of [[8, '20,50,110', 0.4], [5, '70,150,255', 0.85], [2, '240,250,255', 1]] as const) {
+      ctx.strokeStyle = `rgba(${c},${a * (0.88 + Math.sin(t * 12) * 0.12)})`; ctx.lineWidth = lw;
       ctx.beginPath(); ctx.ellipse(e.x, cy, Math.max(e.radius * 1.25, H * 0.45), H * 0.52, 0, e.facing > 0 ? -1 : Math.PI - 1, e.facing > 0 ? 1 : Math.PI + 1); ctx.stroke();
     }
     ctx.restore();
