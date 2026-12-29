@@ -16,6 +16,8 @@
 - Publicação: push no branch dispara o GitHub Actions que publica no GitHub Pages.
 - Cada classe usa só a sua arma: Guerreiro espada, Maga cajado, Assassino adaga (`CLASS_WEAPON` em `src/data/gear.ts`).
   Loja, drops, baús e recompensas só oferecem a arma da classe; equipar arma de outra classe é bloqueado.
+- Inimigos e chefes: a animação é feita em cima do desenho (dobra, passos, asas, molas) em `src/game/art/enemy-anim.ts`;
+  disparos e avisos de ataque em `src/game/art/enemy-fx.ts`. Só desenho: posição, dano e área de acerto ficam no mundo.
 - 3D: o núcleo de renderização padrão é o Babylon.js (`src/engine/render3d/babylon/`); o Three.js
   (`src/engine/backdrop3d.ts`) é a reserva (`?engine=three`). Os dois implementam `Renderer3D`
   (`src/engine/render3d/state.ts`); mudanças no que o jogo entrega (`BackdropState`) valem para os dois.

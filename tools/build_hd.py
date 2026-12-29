@@ -392,6 +392,37 @@ def solid_blade(im):
     return Image.fromarray(a)
 
 
+def drop_strays(im):
+    """Tira pedaços do desenho vizinho da prancha: manchas soltas, pequenas e cortadas na beira do quadro."""
+    a = np.asarray(im).copy()
+    free, parts = a[..., 3] > 40, []
+    H, W = free.shape
+    for y0, x0 in np.argwhere(free):
+        if not free[y0, x0]:
+            continue
+        free[y0, x0] = False
+        q, seen = [(y0, x0)], []
+        while q:
+            y, x = q.pop()
+            seen.append((y, x))
+            for v in range(max(0, y - 1), min(H, y + 2)):
+                for u in range(max(0, x - 1), min(W, x + 2)):
+                    if free[v, u]:
+                        free[v, u] = False
+                        q.append((v, u))
+        parts.append(np.array(seen))
+    big = max((len(p) for p in parts), default=0)
+    for p in parts:
+        edge = (p[:, 1] == 0).any() or (p[:, 1] == W - 1).any() or (p[:, 0] == H - 1).any()
+        if edge and len(p) < big * 0.12:
+            a[p[:, 0], p[:, 1]] = 0
+    # o risco solto embaixo fazia o chefe flutuar: o que sobrou desce até o chão
+    rows = np.nonzero((a[..., 3] > 40).any(1))[0]
+    if len(rows) and 2 < H - 1 - rows.max():
+        a = np.roll(a, H - 1 - rows.max(), 0)
+    return Image.fromarray(a)
+
+
 def rest(only):
     packs = {'scene': [], 'gear': [], 'enemies': [], 'bosses': [], 'mythic': [], 'fx': []}
     for n, d in ATLAS.items():
@@ -416,6 +447,8 @@ def rest(only):
             im = cell(n, i)
             if n.startswith('icon_') and n.endswith(('sword', 'blade', 'saber', 'fang', 'edge')):
                 im = solid_blade(im)
+            if n.startswith(('boss_', 'mye_')):
+                im = drop_strays(im)
             packs[p].append((n, i, enlarge(im)))
     save(only, 2, packs[only], quality=88)
 

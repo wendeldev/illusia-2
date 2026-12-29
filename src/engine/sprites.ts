@@ -262,6 +262,87 @@ export function drawSprite(ctx: CanvasRenderingContext2D, name: string, frame: n
   ctx.restore();
 }
 
+/** Deformação do desenho (px da tela): vida para quem tem um quadro só. */
+export interface Warp {
+  /** quanto a cabeça vai para a frente (o corpo dobra; os pés ficam) */
+  bend?: number;
+  /** pontas das asas para cima (+) ou para baixo (-) */
+  flap?: number;
+  /** passada: `hip` = altura do quadril (fração); cada metade [para a frente, levanta] */
+  legs?: { hip: number; back: [number, number]; front: [number, number] };
+}
+
+/** Quadro já clareado pelo dano (as fatias de drawWarped se sobrepõem um pouco: precisam ser opacas). */
+function flashed(name: string, fi: number, src: { img: HTMLImageElement; x: number; y: number; w: number; h: number }, wh: HTMLCanvasElement, own: boolean): HTMLCanvasElement {
+  const key = `${name}|${fi}|dano${own ? 'hd' : ''}`;
+  let c = hdWhites.get(key);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = src.w; c.height = src.h;
+    const g = c.getContext('2d')!;
+    g.drawImage(src.img, src.x, src.y, src.w, src.h, 0, 0, src.w, src.h);
+    g.globalAlpha = 0.85;
+    if (own) g.drawImage(wh, 0, 0); else g.drawImage(wh, src.x, src.y, src.w, src.h, 0, 0, src.w, src.h);
+    if (hdWhites.size >= 48) hdWhites.delete(hdWhites.keys().next().value as string);
+    hdWhites.set(key, c);
+  }
+  return c;
+}
+
+/** Como drawSprite, com o corpo dobrando, as pernas andando ou as asas batendo. As fatias se encaixam (sem corte). */
+export function drawWarped(ctx: CanvasRenderingContext2D, name: string, frame: number, x: number, y: number, facing: number, o: SpriteOpts, w: Warp): void {
+  if (!w.legs && !(Math.abs(w.bend ?? 0) > 0.4) && !(Math.abs(w.flap ?? 0) > 0.4)) { drawSprite(ctx, name, frame, x, y, facing, o); return; }
+  const d = ATLAS[name], src = spriteSource(name, frame);
+  if (!d || !src) return;
+  const fi = Math.max(0, Math.floor(frame)) % d.frames.length, [, , fw, fh, ax, ay] = d.frames[fi];
+  const s = d.scale * (o.scale ?? 1), hd = hdFrame(name, fi), k = src.k;
+  let img: CanvasImageSource = src.img, ix = src.x, iy = src.y;
+  if (o.flash) {
+    const wh = d.sheet === 2 ? powersWhite : d.sheet === 3 ? bossesWhite : d.sheet === 5 ? mythicWhite : d.sheet === 1 || d.sheet === 4 ? null : white;
+    if (wh) { img = flashed(name, fi, src, hd ? hdWhite(name, fi, hd) : wh, !!hd); ix = iy = 0; }
+  }
+  ctx.save();
+  ctx.translate(x, y);
+  if (o.rot) ctx.rotate(o.rot);
+  ctx.scale(s * (facing === d.faces ? 1 : -1) * (o.sx ?? 1), s * (o.sy ?? 1));
+  if (o.alpha !== undefined) ctx.globalAlpha *= o.alpha;
+  ctx.imageSmoothingEnabled = !!hd || Math.abs(s) < 1;
+  const over = 0.5 / s;
+  /** pedaço (px do quadro) com a transformação a·x + c·y + e, b·x + d·y + f em volta dos pés */
+  const part = (u0: number, v0: number, u1: number, v1: number, m: [number, number, number, number, number, number]) => {
+    if (u1 - u0 < 0.01 || v1 - v0 < 0.01) return;
+    ctx.save();
+    ctx.transform(...m);
+    ctx.drawImage(img, ix + u0 * k, iy + v0 * k, (u1 - u0) * k, (v1 - v0) * k, u0 - ax, v0 - ay, u1 - u0, v1 - v0);
+    ctx.restore();
+  };
+  if (w.flap) {
+    const n = 10, half = Math.max(ax, fw - ax), f = w.flap / s;
+    const off = (u: number) => -f * (Math.pow(Math.min(1, Math.abs(u - ax) / half), 1.5) - 0.12);
+    for (let i = 0; i < n; i++) {
+      const u0 = (fw * i) / n, u1 = (fw * (i + 1)) / n, b = (off(u1) - off(u0)) / (u1 - u0);
+      part(u0, 0, Math.min(fw, u1 + over), fh, [1, b, 0, 1, 0, off(u0) - b * (u0 - ax)]);
+    }
+  } else {
+    const bend = ((w.bend ?? 0) / s) * d.faces, foot = Math.min(fh, ay);
+    const off = (v: number) => bend * Math.pow(Math.max(0, foot - v) / foot, 1.5);
+    const hipV = w.legs ? foot * (1 - w.legs.hip) : fh, n = Math.abs(bend) > 0.3 ? 9 : 1;
+    for (let i = 0; i < n; i++) {
+      const v0 = (hipV * i) / n, v1 = (hipV * (i + 1)) / n, c = (off(v1) - off(v0)) / (v1 - v0);
+      part(0, v0, fw, Math.min(fh, v1 + over), [1, 0, c, 1, off(v0) - c * (v0 - ay), 0]);
+    }
+    if (w.legs) {
+      const h = foot - hipV, o0 = off(hipV);
+      for (const [leg, right] of [[w.legs.back, d.faces < 0], [w.legs.front, d.faces > 0]] as const) {
+        // presa no quadril: só o pé vai longe
+        const c = ((leg[0] / s) * d.faces - o0) / h, dy = 1 - Math.min(0.6, leg[1] / s / h);
+        part(right ? ax : 0, hipV, right ? fw : ax, fh, [1, 0, c, dy, o0 - c * (hipV - ay), (hipV - ay) * (1 - dy)]);
+      }
+    }
+  }
+  ctx.restore();
+}
+
 /** Desenha o quadro inteiro esticado no retângulo (blocos de terreno). */
 export function drawTile(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, w: number, h: number): void {
   const d = ATLAS[name];
