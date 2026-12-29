@@ -2065,7 +2065,7 @@ export class World {
       else { anim = 'fall'; i = this.time * rigFps('fall'); }
     } else if (p.moving) { anim = p.dash ? 'run' : 'walk'; i = p.walk; }
     else if (p.landT > 0) { anim = 'land'; i = (1 - p.landT / 0.2) * 4; }
-    const pose: DollPose = { ...rigPose(L, anim, i), charge };
+    const pose: DollPose = { ...rigPose(L, anim, i), charge, stowed: p.climbing && anim === 'walk' };
     // sombra na superfície embaixo (mesmo pulando)
     const below = this.terrain.surfacesAt(p.x).find((y) => y >= p.y - 1) ?? p.y;
     const lift = below - p.y;

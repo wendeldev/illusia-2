@@ -4,6 +4,7 @@
 // botas, armadura, braços, halo e arma na mão.
 import { getItem } from '../../data';
 import { PREFERRED, RARITY_COLORS, RARITY_KEYS, SET_OF } from '../../data/gear';
+import GRIP from '../../data/grip.json';
 import PD from '../../data/paperdoll.json';
 import RIG from '../../data/rig.json';
 import { drawFit, frameCount, frameRect, hasSprite } from '../../engine/sprites';
@@ -16,6 +17,8 @@ interface Anatomy {
   /** oval do rosto (cx, cy, rx, ry) e pescoço do quadro 0 */
   oval: number[]; neck0: number;
 }
+/** Pegada: punho da frente em cada quadro (px do quadro), raio do punho e ponto do cabo em cada tipo de arma (fração do desenho). */
+const G = GRIP as unknown as { fistR: Record<string, number>; grip: Record<string, [number, number]>; fist: Record<string, [number, number][]> };
 const ANAT = PD as unknown as Record<string, Anatomy[]>;
 
 /** Altura do personagem no jogo (px lógicos). */
@@ -66,7 +69,9 @@ export interface DollPose {
   dx?: number; dy?: number;
   /** ângulo da arma (rad, 0 = como no desenho) */
   weapon?: number;
-  /** estocada da arma para frente (px) */
+  /** arma guardada nas costas (mãos ocupadas, como na escada) */
+  stowed?: boolean;
+  /** estocada: a haste corre dentro da mão, na direção da arma (px) */
   thrust?: number;
   alpha?: number; flash?: boolean;
   /** brilho na ponta da arma (poderes) */
@@ -187,6 +192,7 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
   }
   if (pose.rot) ctx.rotate(pose.rot);
   if (pose.sy && pose.sy !== 1) ctx.scale(1, pose.sy);
+  if (pose.stowed) drawStowed(ctx, L, cx, neck, g, fl);
   // capa (balançando)
   if (L.cape && !L.costume) {
     const sway = 1 + Math.sin(time * 4) * 0.06;
@@ -196,8 +202,9 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
     drawFit(ctx, L.cape, c0 - span0 * 0.46, neck - 1, c0 + span0 * 0.46, Y(fy0) - 1, 'fill', 'top', 0, fl);
     ctx.restore();
   }
-  // corpo base; com capacete: cabelo cortado pela borda do capacete, rosto e pele, e o capacete por cima
   const cr = L.costume ? frameRect(L.costume, fi) : null;
+  const drawBody = () => {
+  // corpo base; com capacete: cabelo cortado pela borda do capacete, rosto e pele, e o capacete por cima
   if (L.costume && cr) {
     // traje: a roupa inteira desenhada no lugar do corpo (os pés no mesmo ponto)
     drawFit(ctx, L.costume, -cr[2], -cr[3], cr[0] - cr[2], cr[1] - cr[3], 'fill', 'top', fi, fl);
@@ -208,6 +215,8 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
   if (L.armor) drawFit(ctx, L.armor, cx - span0 * 0.5, neck - 2, cx + span0 * 0.5, Y(hy0) + 3, 'fill', 'top', 0, fl);
   if (L.arms) drawFit(ctx, L.arms, X(hl) - 1, handY - 6, X(hr) + 1, handY + 2, 'fill', 'top', 0, fl);
   }
+  };
+  drawBody();
   // halo flutuando acima da cabeça (brilho por cima, sem esconder o cabelo)
   // (na queda da morte o halo some aos poucos, em vez de girar com o corpo)
   const haloA = Math.max(0, Math.cos(pose.rot ?? 0) * 1.6 - 0.6);
@@ -220,20 +229,31 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
     drawFit(ctx, L.helmet, bx[0], bx[1], bx[2], bx[3], 'fill', 'top', hf, fl);
     ctx.globalAlpha = a0;
   }
-  // arma na mão da frente (pivô no cabo, embaixo à esquerda do desenho)
+  // arma na mão da frente: o cabo passa por dentro do punho e os dedos fecham por cima
   const wr = frameRect(L.weapon);
   // caído no chão no fim da morte: sem a arma em pé
-  if (wr && !(L.cls === 'warrior' && fi >= 52)) {
-    // todas as armas com o mesmo comprimento na tela (diagonal do desenho, do cabo à ponta)
-    const len = (L.weaponKind === 'dagger' ? SIZE.dagger : L.cls === 'warrior' ? SIZE.sword : SIZE.weapon) * g;
-    const sc = len / Math.hypot(wr[0], wr[1]);
-    const ww = wr[0] * sc, wh = wr[1] * sc;
+  if (wr && !pose.stowed && !(L.cls === 'warrior' && fi >= 52)) {
+    const [ww, wh] = weaponSize(L, wr, g);
+    const [gx, gy] = G.grip[L.weaponKind] ?? G.grip.sword;
+    // o traje tem desenho próprio: o punho dele não fica no mesmo ponto do corpo
+    const [px, py] = (cr && G.fist[L.costume!]?.[fi]) || G.fist[L.cls][fi];
+    const hx = cr ? px - cr[2] : X(px), hy = cr ? py - cr[3] : Y(py);
     ctx.save();
-    ctx.translate(X(hr) - 2 + (pose.thrust ?? 0), handY + 1);
+    ctx.translate(hx, hy);
     ctx.rotate(pose.weapon ?? 0);
-    drawFit(ctx, L.weapon, -ww * 0.14, -wh * 0.88, ww * 0.86, wh * 0.12, 'fill', 'top', 0, fl);
-    if (pose.charge) glow(ctx, ww * 0.7, -wh * 0.75, 18 * pose.charge, L.weaponColor, 0.5 * pose.charge);
+    if (pose.thrust) { const d = Math.hypot(ww, wh); ctx.translate((pose.thrust * ww) / d, (-pose.thrust * wh) / d); }
+    drawFit(ctx, L.weapon, -ww * gx, -wh * gy, ww * (1 - gx), wh * (1 - gy), 'fill', 'top', 0, fl);
+    if (pose.charge) glow(ctx, ww * (0.84 - gx), wh * (0.13 - gy), 18 * pose.charge, L.weaponColor, 0.5 * pose.charge);
     ctx.restore();
+    // dedos: só o punho do corpo (com luva ou traje) de novo, por cima do cabo (as sombras transparentes não precisam)
+    if (pose.alpha === undefined) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(hx, hy, G.fistR[L.cls] ?? 2.7, 0, Math.PI * 2);
+      ctx.clip();
+      drawBody();
+      ctx.restore();
+    }
   }
   if (auraOn) {
     // a frente do anel e as faíscas passam na frente do corpo (desfaz a rotação/achatamento do corpo)
@@ -243,6 +263,26 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
     auraFx(ctx, 0, 0, SIZE.auraW * g, A.H, L.auraColor, time, 'front');
     ctx.restore();
   }
+  ctx.restore();
+}
+
+/** Tamanho da arma em px do quadro: todas com o mesmo comprimento na tela (diagonal do desenho, do cabo à ponta). */
+function weaponSize(L: DollLook, wr: number[], g: number): [number, number] {
+  const len = (L.weaponKind === 'dagger' ? SIZE.dagger : L.cls === 'warrior' ? SIZE.sword : SIZE.weapon) * g;
+  const sc = len / Math.hypot(wr[0], wr[1]);
+  return [wr[0] * sc, wr[1] * sc];
+}
+
+/** Arma presa nas costas, atrás do corpo: cabo acima do ombro e ponta para baixo (o cajado fica com a joia para cima). */
+function drawStowed(ctx: CanvasRenderingContext2D, L: DollLook, cx: number, neck: number, g: number, fl: boolean): void {
+  const wr = frameRect(L.weapon);
+  if (!wr) return;
+  const [ww, wh] = weaponSize(L, wr, g);
+  ctx.save();
+  const staff = L.weaponKind === 'staff';
+  ctx.translate(cx - (staff ? 9 : 6) * g, neck + (staff ? -8 : 2) * g);
+  ctx.rotate(staff ? -Math.PI * 0.42 : Math.PI * 0.5);
+  drawFit(ctx, L.weapon, -ww / 2, -wh / 2, ww / 2, wh / 2, 'fill', 'top', 0, fl);
   ctx.restore();
 }
 
