@@ -22,6 +22,7 @@ P0: trava o jogo ou perde progresso. P1: atrapalha toda partida. P2: atrapalha �
 | P2 | ↑ e E juntos pulavam uma fase do evento | A troca de fase era pedida duas vezes | `src/game/game.ts`: ignora o segundo pedido | `test:bugs` |
 | P2 | Inimigos entravam nos blocos de pedra | A separação entre inimigos não olhava as paredes | `src/game/world.ts`; o mesmo erro existia nos ajudantes invocados pelos chefes | `test:bugs`, `test:fuzz` |
 | P2 | O traje do Guerreiro dava bônus à Maga e ao Assassino | Os atributos não conferiam a classe do item | `src/game/stats.ts` | `test:bugs` |
+| P1 | Personagem, chão e cenário borrados no celular (o HUD ficava nítido) | A resolução interna era contada em pixels CSS: 280 linhas esticadas para 840 numa tela de densidade 3. Além disso, com o fps baixo ela caía ainda mais, mesmo quando isso não deixava o jogo mais rápido | `src/engine/render3d/quality.ts`: a resolução sai dos pixels reais da tela, com limite por nível de aparelho, e só fica baixa se o fps melhorar; `babylon/core.ts` e `backdrop3d.ts` usam a mesma conta | `test:bugs` (3 testes) |
 | P3 | Subir de nível depois de morrer enchia a vida do derrotado | A vida era recalculada mesmo com o personagem morto | `src/game/world.ts` | `test:bugs` |
 | P3 | Botão de toque ficava desenhado como apertado ao voltar para o jogo | O botão não era solto ao perder o foco (a direção já era) | `src/engine/input.ts`: `releaseAll()` | `test:bugs` |
 
@@ -29,7 +30,7 @@ P0: trava o jogo ou perde progresso. P1: atrapalha toda partida. P2: atrapalha �
 
 | | Antes | Depois |
 |---|---|---|
-| `test:bugs` (24 testes) | 17 falham | 24 passam |
+| `test:bugs` (24 testes da primeira rodada) | 17 falham | 24 passam |
 | Ondas travadas no `test:fuzz` | 9 em 624 travessias | 0 em 1.872 travessias (3 sementes) |
 | `test:touch` | falha em segundo plano | passa |
 | `build`, `test:world`, `test:3d` (8 verificações) | passam | passam |
@@ -55,11 +56,12 @@ O `npm run sim` usa sorteio sem semente e varia entre execuções do mesmo códi
 
 - Tela cheia e som no primeiro toque: funcionaram no Chromium. Falta conferir em um Android real.
 - O cache do service worker não apaga arquivos de versões antigas e pode ocupar espaço com o tempo.
+- Em telas muito largas (barra do navegador aberta), as laterais ficam fora da área do HUD e aparecem com outro tom.
 
 ## Não testado
 
 - Nenhum aparelho Android real: o toque foi simulado no Chromium.
-- FPS, aquecimento e bateria em celular.
+- FPS, aquecimento e bateria em celular. A imagem nítida desenha mais pixels; se o aparelho não aguentar, a resolução desce.
 - Safari e iPhone.
 
 ## Como repetir

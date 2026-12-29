@@ -44,7 +44,7 @@ export function deviceProfile(): DeviceProfile {
 
 /** Configuração gráfica de cada nível. */
 export interface QualitySettings {
-  /** resolução interna máxima (multiplica o tamanho CSS do canvas) */
+  /** resolução interna de base (multiplica o tamanho CSS do canvas); no toque, ver internalRatio */
   maxPixelRatio: number;
   /** brilho (bloom) e acabamento de cinema */
   postFx: boolean;
@@ -64,9 +64,26 @@ export function qualitySettings(tier: QualityTier, p: DeviceProfile): QualitySet
   return { maxPixelRatio: dpr, postFx: true, shadows: !p.touch, particles: 700, pointLights: 3 };
 }
 
+/** Pixels desenhados por quadro que cada nível aguenta no celular (720p ≈ 0,9 milhão; 1080p ≈ 2,1 milhões). */
+const PIXEL_BUDGET: Record<QualityTier, number> = { low: 1.0e6, medium: 1.6e6, high: 2.4e6 };
+
+/**
+ * Resolução interna (multiplica o tamanho CSS do canvas) para uma tela de cssW × cssH.
+ * No toque ela sai dos pixels reais da tela: contar em pixels CSS dava ~280 linhas esticadas para 840 num celular
+ * com densidade 3 (jogo borrado, principalmente com a barra do navegador aberta). Nunca passa da densidade da tela
+ * nem fica abaixo do valor fixo do nível.
+ */
+export function internalRatio(q: QualitySettings, p: DeviceProfile, cssW: number, cssH: number): number {
+  if (!p.touch) return q.maxPixelRatio;
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : p.dpr;
+  return Math.max(q.maxPixelRatio, Math.min(dpr, Math.sqrt(PIXEL_BUDGET[p.tier] / Math.max(1, cssW * cssH))));
+}
+
 /**
  * Resolução adaptável: mede o fps em janelas de 2 s e muda a escala da resolução interna em passos.
  * Abaixo de 45 fps desce; acima de 57 fps (com folga) sobe até o máximo do nível.
+ * Só fica baixa se isso deixar o jogo mais rápido: se o limite for outro (processador, economia de bateria a 30 fps),
+ * baixar só borraria a imagem, então volta para a resolução de antes e espera para tentar de novo.
  */
 export class AdaptiveResolution {
   scale = 1;
@@ -76,27 +93,71 @@ export class AdaptiveResolution {
   private n = 0;
   private last = 0;
   private calm = 0;
+  /** descida em teste: escala e fps de antes dela, e quantos passos já deu sem ganho */
+  private trial: { scale: number; fps: number; steps: number } | null = null;
+  /** conferindo a volta: escala e fps de quando estava baixa (a cena pode ter mudado no meio do teste) */
+  private verify: { scale: number; fps: number } | null = null;
+  /** janelas até poder descer de novo depois de uma descida que não ajudou */
+  private wait = 0;
+  private backoff = 15;
   constructor(private minScale = 0.6, private onChange: (scale: number) => void = () => {}) {}
 
-  /** Chame uma vez por quadro. Devolve o fps quando fecha uma janela de medida (senão null). */
-  tick(now = performance.now()): number | null {
+  /**
+   * Chame uma vez por quadro. hold: ainda há brilho para desligar antes de mexer na resolução (abaixo de 40 fps).
+   * Devolve o fps quando fecha uma janela de medida (senão null).
+   */
+  tick(now = performance.now(), hold = false): number | null {
     if (this.last) {
       const dt = now - this.last;
       // aba escondida / pausa longa: não conta
-      if (dt < 250) { this.t += dt; this.n++; }
+      if (dt < 500) { this.t += dt; this.n++; }
     }
     this.last = now;
     if (this.t < 2000) return null;
     this.fps = (this.n * 1000) / this.t;
     this.t = 0; this.n = 0;
-    if (this.fps < 45 && this.scale > this.minScale) {
-      this.scale = Math.max(this.minScale, this.scale - 0.15);
+    if (hold && this.fps < 40) return this.fps;
+    if (this.wait > 0) this.wait--;
+    if (this.verify) {
+      const low = this.verify;
+      this.verify = null;
+      if (this.fps < 45 && this.fps < low.fps * 0.9) {
+        // voltar piorou: a resolução pesa, sim. Fica na baixa e segue descendo dali se precisar
+        this.backoff = 15;
+        this.set(low.scale);
+        return this.fps;
+      }
+      this.wait = this.backoff;
+      this.backoff = Math.min(120, this.backoff * 2);
+    }
+    const helped = !!this.trial && this.fps >= this.trial.fps * 1.1;
+    if (helped) { this.trial = null; this.backoff = 15; }
+    if (this.fps < 45) {
       this.calm = 0;
-      this.onChange(this.scale);
-    } else if (this.fps > 57 && this.scale < 1) {
-      // só sobe depois de duas janelas seguidas com folga (evita ficar oscilando)
-      if (++this.calm >= 2) { this.scale = Math.min(1, this.scale + 0.1); this.calm = 0; this.onChange(this.scale); }
-    } else this.calm = 0;
+      const stuck = !!this.trial && (this.trial.steps >= 2 || this.scale <= this.minScale);
+      if (this.trial && stuck) {
+        // dois passos sem ganho: a resolução não é o problema
+        const back = this.trial.scale;
+        this.trial = null;
+        this.verify = { scale: this.scale, fps: this.fps };
+        this.set(back);
+      } else if (this.scale > this.minScale && this.wait <= 0) {
+        this.trial ??= { scale: this.scale, fps: this.fps, steps: 0 };
+        this.trial.steps++;
+        this.set(Math.max(this.minScale, this.scale - 0.15));
+      }
+    } else {
+      this.trial = null;
+      if (this.fps > 57 && this.scale < 1) {
+        // só sobe depois de duas janelas seguidas com folga (evita ficar oscilando)
+        if (++this.calm >= 2) { this.calm = 0; this.set(Math.min(1, this.scale + 0.1)); }
+      } else this.calm = 0;
+    }
     return this.fps;
+  }
+
+  private set(scale: number): void {
+    this.scale = scale;
+    this.onChange(scale);
   }
 }

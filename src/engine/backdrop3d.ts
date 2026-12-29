@@ -15,6 +15,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { platTile, PX_TILES, TILE_W } from '../game/art/ground';
+import { deviceProfile, internalRatio, qualitySettings } from './render3d/quality';
 import { spriteSource } from './sprites';
 import { VIEW_H, VIEW_W } from './view';
 
@@ -73,7 +74,7 @@ export class Backdrop3D implements Renderer3D {
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
     // o fundo é pixel art ampliado: 1,5× basta e alivia a placa de vídeo do celular
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.scene.add(this.ambient);
     this.scene.add(this.sun, this.sun.target);
@@ -438,6 +439,12 @@ export class Backdrop3D implements Renderer3D {
       m.renderOrder = 5;
       this.terrain.add(m);
     }
+  }
+
+  /** Mesma conta do núcleo Babylon no toque, sempre no nível leve (aqui a resolução não se ajusta ao fps). */
+  private pixelRatio(): number {
+    const p = { ...deviceProfile(), tier: 'low' as const };
+    return p.touch ? internalRatio(qualitySettings('low', p), p, window.innerWidth, window.innerHeight) : Math.min(window.devicePixelRatio || 1, 1.5);
   }
 
   // ───────────────────────── camada dos personagens ─────────────────────────
