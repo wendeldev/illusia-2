@@ -8,7 +8,8 @@
   Exceção pedida: **trajes** (slot `costume`, `cs_<nome>`, `assets-src/warrior2/traje-*.png`) são roupas inteiras
   desenhadas do Guerreiro, que só aparecem quando o traje foi obtido (cai dos chefes, um diferente por chefe até ter
   todos) e equipado. Eles usam os mesmos 56 quadros do corpo (`tools/warrior2.py`).
-- Build dos sprites: `python3 -I tools/build_sprites.py && python3 -I tools/build_layered.py`.
+- Build dos sprites: `python3 -I tools/build_sprites.py && python3 -I tools/build_layered.py && python3 -I tools/dress.py`
+  (o último pinta armadura, luvas, calças, botas e capuz no corpo do Guerreiro).
 - Publicação: push no branch dispara o GitHub Actions que publica no GitHub Pages.
 - Cada classe usa só a sua arma: Guerreiro espada, Maga cajado, Assassino adaga (`CLASS_WEAPON` em `src/data/gear.ts`).
   Loja, drops, baús e recompensas só oferecem a arma da classe; equipar arma de outra classe é bloqueado.

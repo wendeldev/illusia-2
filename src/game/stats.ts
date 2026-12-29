@@ -43,7 +43,7 @@ export function collectionCount(p: Progress): { normal: number; event: number } 
 export const SLOT_NAMES: Record<Slot, string> = {
   weapon: 'Arma',
   armor: 'Armadura',
-  helmet: 'Halo',
+  helmet: 'Cabeça',
   accessory: 'Acessório',
   gloves: 'Braços',
   boots: 'Botas',

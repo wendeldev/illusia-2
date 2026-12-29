@@ -10,6 +10,8 @@ import RIG from '../../data/rig.json';
 import { drawFit, frameCount, frameRect, hasSprite } from '../../engine/sprites';
 import type { Slot } from '../../types';
 import type { Progress } from '../progress';
+import { CLOTHES } from '../wear';
+import { capeAnchor, drawHeadHood, drawHoodTop, dressedFrame, drawGloves, dyedPiece, dyeOf, isHood, solidIcon, type Outfit } from './dress';
 import { glow } from './scene3d';
 
 interface Anatomy {
@@ -56,6 +58,12 @@ export interface DollLook {
   /** halo (auréola) no espaço da cabeça */
   helmet?: string; haloColor: string; armor?: string; arms?: string; pants?: string; cape?: string; boots?: string;
   aura?: string; auraColor: string;
+  /** capuz/elmo clássico, na cabeça no lugar do halo */
+  hood?: string;
+  /** peças clássicas: ícone de onde saem as cores */
+  dye: { armor?: string; arms?: string; boots?: string };
+  /** acessório: colar no peito ou anel no punho da frente */
+  trinket?: { kind: 'neck' | 'ring'; color: string };
   /** traje (roupa inteira desenhada, mesmos quadros do corpo): esconde corpo, roupas e halo */
   costume?: string;
   weapon: string; weaponKind: string; weaponColor: string; weaponRarity: number; weaponUp: number;
@@ -109,11 +117,29 @@ function generic(p: Progress, slot: Slot, prefix: string): string | undefined {
   return hasSprite(name) ? name : undefined;
 }
 
+/** Com traje e peças equipados aparece o último que o jogador equipou (`costumeOn`); jogos salvos de antes dessa
+ * escolha mostram as peças, se houver alguma. */
+export function costumeShown(p: Progress): boolean {
+  return !!p.equipped.costume && (p.costumeOn === true || !CLOTHES.some((s) => p.equipped[s]));
+}
+
 function costumeOf(p: Progress): string | undefined {
   const id = p.equipped.costume;
-  if (!id || (p.classId ?? 'warrior') !== 'warrior') return undefined;
+  if (!id || !costumeShown(p) || (p.classId ?? 'warrior') !== 'warrior') return undefined;
   const ic = getItem(id).icon;
   return ic && hasSprite(ic) ? ic : undefined;
+}
+
+/** Cores próprias de uma peça clássica equipada. */
+function dye(p: Progress, slot: Slot): string | undefined {
+  const id = p.equipped[slot];
+  return id ? dyeOf(getItem(id).icon ?? 'icon_' + id) : undefined;
+}
+function trinket(p: Progress): DollLook['trinket'] {
+  const id = p.equipped.accessory;
+  if (!id) return undefined;
+  const ring = /ring/.test(id);
+  return { kind: ring ? 'ring' : 'neck', color: getItem(id).look?.pendant ?? (ring ? '#ff3b46' : '#4fb4ff') };
 }
 
 export function dollLook(p: Progress): DollLook {
@@ -123,16 +149,17 @@ export function dollLook(p: Progress): DollLook {
   const we = wid ? getItem(wid) : null;
   const wr = Math.max(0, we?.rarity ?? 0);
   const kind = we?.weaponKind ?? (PREFERRED[classId] ?? ['sword'])[0];
-  const weapon = we?.icon?.startsWith('gw_') && hasSprite(we.icon) ? we.icon : `gw_${kind}_${RARITY_KEYS[Math.min(7, wr)]}`;
+  // capuzes e elmos clássicos aparecem como são, no lugar do halo
+  const hood = isHood(p.equipped.helmet ?? '') ? p.equipped.helmet : undefined;
+  // espadas clássicas: o próprio desenho do ícone
+  const weapon = we?.icon?.startsWith('gw_') && hasSprite(we.icon) ? we.icon : wid && hasSprite('icon_' + wid) ? 'icon_' + wid : `gw_${kind}_${RARITY_KEYS[Math.min(7, wr)]}`;
   return {
     body: `pd_${cls}`, cls,
-    helmet: halo(p), haloColor: RARITY_COLORS[Math.max(0, rarityOf(p, 'helmet'))], armor: piece(p, 'armor', cls, 'armor'), arms: piece(p, 'gloves', cls, 'arms'),
+    helmet: hood ? undefined : halo(p), hood, haloColor: RARITY_COLORS[Math.max(0, rarityOf(p, 'helmet'))], armor: piece(p, 'armor', cls, 'armor'), arms: piece(p, 'gloves', cls, 'arms'),
     pants: piece(p, 'pants', cls, 'pants'), cape: piece(p, 'cape', cls, 'cape'), boots: generic(p, 'boots', 'gb'),
     aura: generic(p, 'aura', 'gau'),
-    costume: costumeOf(p),
-    // Guerreiro novo: as peças antigas do set não encaixam no corpo novo (os bônus continuam valendo; o visual
-    // de roupa dele vem dos trajes)
-    ...(cls === 'warrior' ? { armor: undefined, arms: undefined, pants: undefined, boots: undefined, cape: undefined } : {}),
+    costume: costumeOf(p), trinket: trinket(p),
+    dye: { armor: dye(p, 'armor'), arms: dye(p, 'gloves'), boots: dye(p, 'boots') },
     auraColor: RARITY_COLORS[Math.max(0, rarityOf(p, 'aura'))],
     weapon, weaponKind: kind, weaponColor: RARITY_COLORS[wr], weaponRarity: wr,
     weaponUp: p.upgrades?.[wid ?? ''] ?? 0,
@@ -151,7 +178,6 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
   const ax = fr[2], ay = fr[3];
   // coordenadas da anatomia (canto do quadro) → relativas aos pés
   const X = (v: number) => v - ax, Y = (v: number) => v - ay;
-  const [hl, hr] = A.hands;
   // asas e aura com tamanho fixo (a largura entre as mãos muda a cada quadro da passada)
   const span0 = frames[0].hands[1] - frames[0].hands[0];
   // px do quadro por px da tela (antes do zoom k): tamanhos padrão iguais para todas as classes
@@ -160,7 +186,6 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
   const cx = X((hx0 + hx1) / 2);
   const neck = Y(A.neck);
   const [fx0, fy0, fx1, fy1] = A.feet;
-  const handY = Y(A.hand_y);
   const fl = !!pose.flash;
 
   // brilho da arma aprimorada / rara e aura (no chão, sem girar com o corpo)
@@ -194,7 +219,20 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
   if (pose.sy && pose.sy !== 1) ctx.scale(1, pose.sy);
   if (pose.stowed) drawStowed(ctx, L, cx, neck, g, fl);
   // capa (balançando)
-  if (L.cape && !L.costume) {
+  if (L.cape && !L.costume && L.cls === 'warrior') {
+    // caído no chão ele está por cima da capa
+    if (fi < 52) {
+    // capa do Guerreiro: presa nos ombros de cada quadro; abre para trás na passada e na corrida
+    const [nx, ny] = capeAnchor(fi);
+    const back = fi >= 16 && fi < 32 ? 0.5 : fi >= 8 && fi < 16 ? 0.22 : 0.1;
+    const h = Math.min(frames[0].H * 0.5, Math.max(8, -Y(ny) - 1));
+    ctx.save();
+    ctx.translate(X(nx) - 2, Y(ny));
+    ctx.transform(1, 0, -back - Math.sin(time * 4) * 0.05, 1, 0, 0);
+    drawFit(ctx, L.cape, -9.5, -1, 9.5, h, 'fill', 'top', 0, fl);
+    ctx.restore();
+    }
+  } else if (L.cape && !L.costume) {
     const sway = 1 + Math.sin(time * 4) * 0.06;
     const c0 = cx - 3;
     ctx.save();
@@ -208,12 +246,27 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
   if (L.costume && cr) {
     // traje: a roupa inteira desenhada no lugar do corpo (os pés no mesmo ponto)
     drawFit(ctx, L.costume, -cr[2], -cr[3], cr[0] - cr[2], cr[1] - cr[3], 'fill', 'top', fi, fl);
+  } else if (L.cls === 'warrior') {
+    // Guerreiro: a roupa é pintada no próprio corpo e acompanha todos os quadros
+    const o: Outfit = { armor: L.dye.armor ?? L.armor, arms: L.dye.arms ?? L.arms, pants: L.pants, boots: L.dye.boots ?? L.boots, hood: L.hood };
+    const im = o.armor || o.arms || o.pants || o.boots || o.hood ? dressedFrame(L.body, fi, o) : null;
+    if (im) {
+      ctx.drawImage(im, -ax, -ay, fr[0], fr[1]);
+      const wh = fl ? dressedFrame(L.body, fi, o, true) : null;
+      if (wh) { const a = ctx.globalAlpha; ctx.globalAlpha = a * 0.85; ctx.drawImage(wh, -ax, -ay, fr[0], fr[1]); ctx.globalAlpha = a; }
+      if (L.hood && fi < 52) drawHoodTop(ctx, L.hood, fi, -ax, -ay, fl);
+    } else drawFit(ctx, L.body, -ax, -ay, fr[0] - ax, fr[1] - ay, 'fill', 'top', fi, fl);
   } else {
   drawFit(ctx, L.body, -ax, -ay, fr[0] - ax, fr[1] - ay, 'fill', 'top', fi, fl);
   if (L.pants) drawFit(ctx, L.pants, X(hx0) - 3, Y(hy0) - 1, X(hx1) + 3, Y(fy0) + 1, 'fill', 'top', 0, fl);
-  if (L.boots) drawFit(ctx, L.boots, X(fx0) - 1, Y(fy0) - 4, X(fx1) + 1, Y(fy1) + 1, 'fill', 'top', 0, fl);
-  if (L.armor) drawFit(ctx, L.armor, cx - span0 * 0.5, neck - 2, cx + span0 * 0.5, Y(hy0) + 3, 'fill', 'top', 0, fl);
-  if (L.arms) drawFit(ctx, L.arms, X(hl) - 1, handY - 6, X(hr) + 1, handY + 2, 'fill', 'top', 0, fl);
+  if (L.boots) drawPiece(ctx, L.boots, L.dye.boots, X(fx0) - 1, Y(fy0) - 4, X(fx1) + 1, Y(fy1) + 1, fl);
+  if (L.armor) drawPiece(ctx, L.armor, L.dye.armor, cx - span0 * 0.5, neck - 2, cx + span0 * 0.5, Y(hy0) + 3, fl);
+  if (L.arms) drawGloves(ctx, L.body, L.cls, L.dye.arms ?? L.arms, fi, -ax, -ay, fl);
+  if (L.hood) drawHeadHood(ctx, L.cls, L.hood, fi, -ax, -ay, fl);
+  }
+  if (L.trinket?.kind === 'neck' && !(L.cls === 'warrior' && fi >= 52)) {
+    const [nx, ny] = L.cls === 'warrior' ? capeAnchor(fi) : [(A.oval[0] + (hx0 + hx1) / 2) / 2, A.neck];
+    drawNecklace(ctx, Math.round(X(nx)) + (L.cls === 'warrior' ? 1 : 0), Math.round(Y(ny)) + 1, L.trinket.color, fl);
   }
   };
   drawBody();
@@ -234,7 +287,6 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
   // caído no chão no fim da morte: sem a arma em pé
   if (wr && !pose.stowed && !(L.cls === 'warrior' && fi >= 52)) {
     const [ww, wh] = weaponSize(L, wr, g);
-    const [gx, gy] = G.grip[L.weaponKind] ?? G.grip.sword;
     // o traje tem desenho próprio: o punho dele não fica no mesmo ponto do corpo
     const [px, py] = (cr && G.fist[L.costume!]?.[fi]) || G.fist[L.cls][fi];
     const hx = cr ? px - cr[2] : X(px), hy = cr ? py - cr[3] : Y(py);
@@ -242,7 +294,8 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
     ctx.translate(hx, hy);
     ctx.rotate(pose.weapon ?? 0);
     if (pose.thrust) { const d = Math.hypot(ww, wh); ctx.translate((pose.thrust * ww) / d, (-pose.thrust * wh) / d); }
-    drawFit(ctx, L.weapon, -ww * gx, -wh * gy, ww * (1 - gx), wh * (1 - gy), 'fill', 'top', 0, fl);
+    const [gx, gy] = G.grip[L.weaponKind] ?? G.grip.sword;
+    drawWeapon(ctx, L.weapon, gx, gy, ww, wh, fl);
     if (pose.charge) glow(ctx, ww * (0.84 - gx), wh * (0.13 - gy), 18 * pose.charge, L.weaponColor, 0.5 * pose.charge);
     ctx.restore();
     // dedos: só o punho do corpo (com luva ou traje) de novo, por cima do cabo (as sombras transparentes não precisam)
@@ -253,6 +306,7 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
       ctx.clip();
       drawBody();
       ctx.restore();
+      if (L.trinket?.kind === 'ring') drawRing(ctx, hx, hy, L.trinket.color, time, fl);
     }
   }
   if (auraOn) {
@@ -263,6 +317,43 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
     auraFx(ctx, 0, 0, SIZE.auraW * g, A.H, L.auraColor, time, 'front');
     ctx.restore();
   }
+  ctx.restore();
+}
+
+/** Peça do set no corpo (Maga e Assassino), com as cores da peça clássica quando for uma. */
+function drawPiece(ctx: CanvasRenderingContext2D, name: string, dyeName: string | undefined, x0: number, y0: number, x1: number, y1: number, fl: boolean): void {
+  const im = dyeName && !fl ? dyedPiece(name, dyeName) : null;
+  if (im) ctx.drawImage(im, x0, y0, x1 - x0, y1 - y0);
+  else drawFit(ctx, name, x0, y0, x1, y1, 'fill', 'top', 0, fl);
+}
+
+/** Colar: corrente dourada e a pedra no peito. */
+function drawNecklace(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, fl: boolean): void {
+  const px = (c: string, dx: number, dy: number, w = 1, h = 1) => { ctx.fillStyle = fl ? '#ffffff' : c; ctx.fillRect(x + dx, y + dy, w, h); };
+  px('#e8b84a', -3, 0); px('#e8b84a', -2, 1); px('#e8b84a', 3, 0); px('#e8b84a', 2, 1);
+  px('#3a2410', -2, 2, 5, 3); px('#3a2410', -1, 1, 3, 5);
+  px(color, -1, 2, 3, 3); px('#ffffff', -1, 2);
+}
+/** Anel: aro dourado e a pedra brilhando no punho da frente. */
+function drawRing(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, time: number, fl: boolean): void {
+  glow(ctx, x + 0.5, y, 5, color, 0.3 + Math.sin(time * 4) * 0.12);
+  ctx.fillStyle = fl ? '#ffffff' : '#e8b84a'; ctx.fillRect(x - 1, y - 1.5, 3, 3);
+  ctx.fillStyle = fl ? '#ffffff' : color; ctx.fillRect(x - 0.5, y - 1, 2, 2);
+}
+
+/** Espadas clássicas desenhadas com o cabo para cima. */
+const HILT_UP = new Set(['icon_sun_greatsword', 'icon_void_edge']);
+/** Inclinação (rad) das armas do jogo: a diagonal de gw_sword_comum. As clássicas são mais em pé: giram até ela. */
+const BLADE_TILT = Math.atan2(38, 46);
+/** Arma com o ponto (gx, gy) do desenho na origem; ww × wh = tamanho no quadro. */
+function drawWeapon(ctx: CanvasRenderingContext2D, name: string, gx: number, gy: number, ww: number, wh: number, fl: boolean): void {
+  const im = name.startsWith('icon_') ? solidIcon(name) : null;
+  if (!im) { drawFit(ctx, name, -ww * gx, -wh * gy, ww * (1 - gx), wh * (1 - gy), 'fill', 'top', 0, fl); return; }
+  const up = HILT_UP.has(name);
+  ctx.save();
+  ctx.rotate(Math.atan2(wh, ww) - BLADE_TILT + (up ? Math.PI : 0));
+  if (up) { gx = 1 - gx; gy = 1 - gy; }
+  ctx.drawImage(im, -ww * gx, -wh * gy, ww, wh);
   ctx.restore();
 }
 
@@ -282,7 +373,7 @@ function drawStowed(ctx: CanvasRenderingContext2D, L: DollLook, cx: number, neck
   const staff = L.weaponKind === 'staff';
   ctx.translate(cx - (staff ? 9 : 6) * g, neck + (staff ? -8 : 2) * g);
   ctx.rotate(staff ? -Math.PI * 0.42 : Math.PI * 0.5);
-  drawFit(ctx, L.weapon, -ww / 2, -wh / 2, ww / 2, wh / 2, 'fill', 'top', 0, fl);
+  drawWeapon(ctx, L.weapon, 0.5, 0.5, ww, wh, fl);
   ctx.restore();
 }
 

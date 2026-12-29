@@ -5,6 +5,7 @@ import { COSTUMES, STARTER_WEAPONS, usableBy } from '../data/gear';
 import type { EnemyDef, EquipmentDef } from '../types';
 import type { Progress } from './progress';
 import { upgradeMul } from './stats';
+import { wear } from './wear';
 
 export type Drop =
   | { kind: 'gold'; amount: number }
@@ -91,9 +92,15 @@ export function rollEnemyDrops(def: EnemyDef, level: number, luck: number, event
     if (chance(isFinal ? 0.6 : 0.35)) { const g = rollGear(level, isFinal ? 2 : 1, isFinal ? 0.2 : 0.08, p.classId); if (g) out.push({ kind: 'gear', id: g }); }
     if (isElite || isFinal) out.push({ kind: 'bag', id: 'gem_rainbow', n: chance(0.04) ? 1 : 0 });
     // traje do Guerreiro: todo chefe solta um, sorteado entre os que ainda não tem (depois de ter todos, repetidos)
-    const all = Object.keys(COSTUMES).map((t) => `cs_${t}`);
-    const missing = all.filter((id) => !p.owned.includes(id));
-    out.push({ kind: 'gear', id: pick(missing.length ? missing : all) });
+    // (Maga e Assassino não vestem trajes: recebem no lugar um equipamento que a classe usa)
+    if ((p.classId ?? 'warrior') === 'warrior') {
+      const all = Object.keys(COSTUMES).map((t) => `cs_${t}`);
+      const missing = all.filter((id) => !p.owned.includes(id));
+      out.push({ kind: 'gear', id: pick(missing.length ? missing : all) });
+    } else {
+      const g = rollGear(level, isFinal ? 2 : 1, 0, p.classId);
+      if (g) out.push({ kind: 'gear', id: g });
+    }
   }
   if (event && Math.random() < 0.07 * luck) out.push({ kind: 'bag', id: pick(EVENT_ITEMS), n: 1 });
   // itens de missão: só enquanto a missão está ativa (e na região certa)
@@ -135,6 +142,6 @@ export function autoEquip(p: Progress, id: string): boolean {
   if (!usableBy(e, p.classId)) return false;
   const cur = p.equipped[e.slot];
   if (cur && gearScore(getItem(cur), upgradeMul(p, cur)) >= gearScore(e)) return false;
-  p.equipped[e.slot] = id;
+  wear(p, id);
   return true;
 }
