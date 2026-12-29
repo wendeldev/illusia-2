@@ -177,7 +177,7 @@ export class Ui {
     const q = cur.quest;
     switch (cur.status) {
       case 'ready':
-        return this.dialog(npc, [q.thanks, `Recompensa: ${rewardText(q.reward)}`], () => {
+        return this.dialog(npc, [q.thanks, `Recompensa: ${rewardText(q.reward, this.game.progress.classId)}`], () => {
           this.game.completeQuest(q);
           // se houver outra missão em seguida, já oferece
           const next = this.game.quests.current(npc.id);
@@ -1998,7 +1998,7 @@ export class Ui {
     text(ctx, m.quest.title, x + w / 2, y + 46, { size: 16, align: 'center', color: '#ffe9a8' });
     wrapText(ctx, `Objetivo: ${m.quest.goal.label}`, w - 40, 11).forEach((l, i) =>
       text(ctx, l, x + w / 2, y + 74 + i * 15, { size: 11, align: 'center', outline: false }));
-    text(ctx, `Recompensa: ${rewardText(m.quest.reward)}`, x + w / 2, y + 110, { size: 11, align: 'center', color: '#ffd36b', outline: false });
+    text(ctx, `Recompensa: ${rewardText(m.quest.reward, this.game.progress.classId)}`, x + w / 2, y + 110, { size: 11, align: 'center', color: '#ffd36b', outline: false });
     const btn = (bx: number, label: string, i: number, color: string) => {
       ctx.fillStyle = m.sel === i ? color : '#2a2f3d';
       ctx.fillRect(bx, y + h - 50, 150, 34);
@@ -2029,7 +2029,7 @@ export class Ui {
       ctx.fillRect(x + 12, ry, w - 24, 46);
       text(ctx, `${q.title}  ·  ${qb.giverName(q)}`, x + 22, ry + 12, { size: 12, color: ready ? '#8fe07a' : '#ffe9a8', outline: false });
       text(ctx, ready ? `Pronta! Volte a ${qb.giverName(q)} para receber a recompensa.` : q.goal.label, x + 22, ry + 27, { size: 10, outline: false, bold: false });
-      text(ctx, `Recompensa: ${rewardText(q.reward)}`, x + 22, ry + 39, { size: 9, color: '#ffd36b', outline: false, bold: false });
+      text(ctx, `Recompensa: ${rewardText(q.reward, this.game.progress.classId)}`, x + 22, ry + 39, { size: 9, color: '#ffd36b', outline: false, bold: false });
       const t = qb.target(q), c = qb.count(q);
       bar(ctx, x + w - 150, ry + 18, 120, 8, c / t, ready ? '#8fe07a' : '#9cc4ff');
       text(ctx, `${c}/${t}`, x + w - 90, ry + 34, { size: 10, align: 'center', outline: false });

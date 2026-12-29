@@ -227,9 +227,15 @@ luvas, calças, botas e capuz/elmo equipados são **pintados no próprio corpo**
 (`tools/dress.py` separa as regiões e as cores → `src/data/dress.json`; `src/game/art/dress.ts` monta e guarda o quadro
 vestido). A capa é o desenho da peça preso nos ombros. Peça ou corpo novo: rodar `python3 -I tools/dress.py` depois do
 build dos sprites. Com traje **e** peças equipados aparece o último que o jogador equipou (`costumeOn` no save); os bônus
-dos dois valem sempre. **Trajes** (`cs_*`, espaço "Traje"): 7 roupas
+dos dois valem sempre.
+
+**Todo item equipável aparece, e cada um do seu jeito, nas 3 classes** (`test:bugs` confere item por item). Espadas
+clássicas usam o próprio ícone na mão; armaduras, luvas e botas clássicas usam as cores do ícone; capuz e elmos clássicos
+aparecem na cabeça no lugar do halo; colares ficam no peito e anéis no punho da frente. Na Maga e no Assassino as luvas
+são pintadas nas mãos. Só cai item que a classe pode usar (`fitForClass` em `src/game/wear.ts`: espada fixa de monstro
+ou missão vira a arma da classe de força mais próxima). **Trajes** (`cs_*`, espaço "Traje"): 7 roupas
 inteiras desenhadas (Camponês, Ovelha, Chifres, Pistoleiro, Guarda da Chama, Príncipe, Dourada das Nuvens). Todo chefe
-solta um traje que o jogador ainda não tem; com todos, os repetidos viram ouro (e podem ser vendidos na bolsa). Com
+solta, para o Guerreiro, um traje que o jogador ainda não tem; com todos, os repetidos viram ouro (e podem ser vendidos na bolsa). Com
 traje, a coroa (halo) não aparece; a espada continua na mão.
 
 ## Metas, Torre e combate

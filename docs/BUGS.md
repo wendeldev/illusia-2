@@ -48,7 +48,7 @@ O `npm run sim` usa sorteio sem semente e varia entre execuções do mesmo códi
 4. A Ivy fala em 9 regiões, mas o jogo tem 10, e o Reino dos Mortos não tem missão.
 5. Itens deixados no chão se perdem ao sair pelo portal.
 6. Os baús das fases voltam a cada entrada, e chefes que invocam ajudantes permitem ganhar experiência sem limite.
-7. Trajes que só o Guerreiro usa caem para todas as classes.
+7. ~~Trajes que só o Guerreiro usa caem para todas as classes.~~ Resolvido: Maga e Assassino recebem um equipamento da classe.
 8. O contador "N / 100" da bolsa não limita nada.
 
 ## Suspeitas não confirmadas

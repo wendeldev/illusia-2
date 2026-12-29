@@ -1,6 +1,6 @@
 import { ENEMIES, getClass, getEnemy, getItem, getStage, START_STAGE, type QuestDef } from '../data';
 import { bagItem, keyFor } from '../data/items';
-import { isClothes } from './art/layers';
+import { fitForClass, wear } from './wear';
 import { generateJungle, generateTerrain } from './terrain';
 import { REGIONS } from '../data/campaign';
 import { DIFFICULTIES, EVENT_PHASES, EVENT_TIME, MYTHIC_BOSSES, TICKET_OF, bossId, minionId, rewardRarity, type MythicBoss } from '../data/mythic';
@@ -544,7 +544,7 @@ export class Game implements GameApi {
     }
     this.progress.owned.push(itemId);
     const ok = usableBy(item, this.progress.classId);
-    if (ok) this.progress.equipped[item.slot] = itemId;
+    if (ok) wear(this.progress, itemId);
     this.world.refreshStats();
     this.ui.toast(ok ? `Comprado e equipado: ${item.name}` : `Comprado: ${item.name}`);
     this.sfx.play('buy');
@@ -593,10 +593,7 @@ export class Game implements GameApi {
       this.sfx.play('nomp');
       return;
     }
-    this.progress.equipped[item.slot] = itemId;
-    // no Guerreiro aparece o último equipado: o traje ou as peças de roupa
-    if (item.slot === 'costume') this.progress.costumeOn = true;
-    else if (isClothes(item.slot)) this.progress.costumeOn = false;
+    wear(this.progress, itemId);
     this.world.refreshStats();
     this.sfx.play('equip');
     saveProgress(this.progress);
@@ -657,12 +654,14 @@ export class Game implements GameApi {
     this.quests.complete(q);
     const r = q.reward;
     if (r.gold) this.progress.gold += r.gold;
-    if (r.item) {
-      if (this.progress.owned.includes(r.item)) this.progress.gold += Math.round(getItem(r.item).price / 2);
-      else this.progress.owned.push(r.item);
+    // espada de recompensa vira a arma equivalente da classe
+    const item = r.item && fitForClass(r.item, this.progress.classId);
+    if (item) {
+      if (this.progress.owned.includes(item)) this.progress.gold += Math.round(getItem(item).price / 2);
+      else this.progress.owned.push(item);
     }
     if (r.exp) this.world.gainExp(r.exp, false);
-    this.ui.toast(`Recompensa: ${rewardText(r)}`);
+    this.ui.toast(`Recompensa: ${rewardText(r, this.progress.classId)}`);
     this.sfx.play('coin');
     saveProgress(this.progress);
   }

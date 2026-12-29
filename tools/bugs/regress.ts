@@ -3,10 +3,12 @@
 import { canvas, fakeCtx, fire, key, seedRandom, store, tap } from './harness';
 import { Input } from '../../src/engine/input';
 import { Game } from '../../src/game/game';
-import { getEnemy, getItem, getStage, STAGES } from '../../src/data';
+import { ENEMIES, EQUIPMENT, getEnemy, getItem, getStage, QUESTS, STAGES } from '../../src/data';
 import { bagItem } from '../../src/data/items';
 import { TRACKS } from '../../src/data/music';
 import { rollChest, rollEnemyDrops } from '../../src/game/loot';
+import { fitForClass } from '../../src/game/wear';
+import { STARTER_WEAPON, usableBy } from '../../src/data/gear';
 import { dollLook } from '../../src/game/art/layers';
 import { loadProgress, newProgress, type Progress } from '../../src/game/progress';
 import { computeStats } from '../../src/game/stats';
@@ -218,6 +220,39 @@ test('peças equipadas aparecem no Guerreiro; entre traje e peças vale o últim
   g.equip('cloth_hood'); ok(!look().costume, 'equipar uma peça volta a mostrar as peças');
   for (const s of ['armor', 'gloves', 'pants', 'boots', 'cape', 'helmet'] as const) g.unequip(s);
   ok(look().costume, 'só com o traje, ele aparece');
+});
+
+test('todo item que a classe veste muda o personagem, e cada um do seu jeito', () => {
+  for (const cls of ['warrior', 'mage', 'assassin']) {
+    const look = (id?: string) => {
+      const p = newProgress(); p.classId = cls; p.equipped = { weapon: STARTER_WEAPON[cls] };
+      if (id) p.equipped[getItem(id).slot] = id;
+      return JSON.stringify(dollLook(p));
+    };
+    const base = look(), seen = new Map<string, string>();
+    for (const e of EQUIPMENT) {
+      if (!usableBy(e, cls) || e.id === STARTER_WEAPON[cls]) continue;
+      const l = look(e.id);
+      ok(l !== base, `${cls}: ${e.id} não aparece`);
+      ok(!seen.has(l), `${cls}: ${e.id} fica igual a ${seen.get(l)}`);
+      seen.set(l, e.id);
+    }
+  }
+});
+
+test('só cai e só se ganha item que a classe pode equipar', () => {
+  for (const cls of ['warrior', 'mage', 'assassin']) {
+    const p = newProgress(); p.classId = cls;
+    let gear = 0;
+    for (let i = 0; i < 1500; i++) {
+      const lv = 1 + (i % 110);
+      for (const d of [...rollEnemyDrops(getEnemy(['moss_guardian', 'alpha_wolf', 'ancient_lich'][i % 3]), lv, 1.5, true, p, 0), ...rollChest(i % 7, lv, cls)])
+        if (d.kind === 'gear') { gear++; ok(usableBy(getItem(d.id), cls), `${cls} recebeu ${d.id}`); }
+    }
+    ok(gear > 500, `poucos equipamentos: ${gear}`);
+    for (const e of ENEMIES) for (const d of e.drops ?? []) { const id = fitForClass(d.itemId, cls); ok(id && usableBy(getItem(id), cls), `${cls}: ${d.itemId} de ${e.id}`); }
+    for (const q of QUESTS) if (q.reward.item) { const id = fitForClass(q.reward.item, cls); ok(id && usableBy(getItem(id), cls), `${cls}: missão ${q.id}`); }
+  }
 });
 
 test('dados: toda fase tem música e todo item sorteado existe', () => {

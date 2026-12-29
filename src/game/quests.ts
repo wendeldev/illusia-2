@@ -1,3 +1,4 @@
+import { fitForClass } from './wear';
 import { getItem, getNpc, QUESTS, type QuestDef, type QuestReward } from '../data';
 import type { EnemyDef } from '../types';
 import type { Progress } from './progress';
@@ -89,10 +90,11 @@ export class QuestBook {
   }
 }
 
-export function rewardText(r: QuestReward): string {
+export function rewardText(r: QuestReward, classId?: string): string {
   const parts: string[] = [];
   if (r.gold) parts.push(`${r.gold} G`);
   if (r.exp) parts.push(`${r.exp} EXP`);
-  if (r.item) parts.push(getItem(r.item).name);
+  const item = r.item && fitForClass(r.item, classId);
+  if (item) parts.push(getItem(item).name);
   return parts.join(' + ');
 }

@@ -9,6 +9,7 @@ equipada (src/game/art/dress.ts). Assim a roupa acompanha todos os quadros sem p
 """
 import json
 import os
+import re
 import sys
 from collections import deque
 
@@ -18,7 +19,8 @@ from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ATLAS = json.load(open(os.path.join(ROOT, 'src', 'data', 'atlas.json')))
 GRIP = json.load(open(os.path.join(ROOT, 'src', 'data', 'grip.json')))
-SHEET = Image.open(os.path.join(ROOT, 'public', 'sprites', 'mythic.webp')).convert('RGBA')
+PD = json.load(open(os.path.join(ROOT, 'src', 'data', 'paperdoll.json')))
+SHEETS = {k: Image.open(os.path.join(ROOT, 'public', 'sprites', v + '.webp')).convert('RGBA') for k, v in ((0, 'atlas'), (4, 'items'), (5, 'mythic'))}
 # a ordem é o código da região (1..) em dress.json e em dress.ts
 REGIONS = ['chest', 'shoulder', 'arm', 'hand', 'sash', 'belt', 'pants', 'boot', 'cuff', 'hood', 'hoodTrim']
 # quadros caídos (52-55), medidos à mão: até que coluna vai o corpo e até onde vai a bota (coluna, linha de cima)
@@ -31,7 +33,7 @@ TONES = 8
 
 def sprite(name, i=0):
     f = ATLAS[name]['frames'][i]
-    return SHEET.crop((f[0], f[1], f[0] + f[2], f[1] + f[3]))
+    return SHEETS[ATLAS[name].get('sheet', 0)].crop((f[0], f[1], f[0] + f[2], f[1] + f[3]))
 
 
 def neighbors(y, x, H, W):
@@ -287,13 +289,88 @@ def ramp(name):
     return [hexa(main), hexa([[round(c * 0.4) for c in trim[1]]] + trim[1:])]
 
 
+# capuz da Maga e do Assassino: a cabeça é a mesma em todos os quadros, só muda de lugar. No quadro 0 (medido à mão):
+# coluna de trás, linha de baixo e abertura do rosto (x0, y0, x1, y1); e a parte da cabeça usada para achá-la nos outros
+HEADS = {'mage': (8, 19, (19, 7, 31, 24), (16, 35, 19)), 'assassin': (4, 27, (14, 13, 31, 34), (12, 35, 26))}
+
+
+def head_hood(cls):
+    n = 'pd_' + cls
+    back, chin, (ox0, oy0, ox1, oy1), (mx0, mx1, mh) = HEADS[cls]
+    ref = np.asarray(sprite(n)).astype(int)
+    H, W = ref.shape[:2]
+    Y, X = np.mgrid[0:H, 0:W]
+    lum = 0.35 * ref[..., 0] + 0.5 * ref[..., 1] + 0.15 * ref[..., 2]
+    face = ((X - (ox0 + ox1) / 2) / ((ox1 - ox0) / 2)) ** 2 + ((Y - (oy0 + oy1) / 2) / ((oy1 - oy0) / 2)) ** 2 <= 1
+    hm = hull((ref[..., 3] > 60) & (Y <= chin) & (X >= back)) & ~face & ((X - back) + (chin - Y) >= 5)
+    hy, hx = np.argwhere(hm).mean(0)
+    rad = np.sqrt(hm.sum() / 3.14)
+    code, tone = np.zeros((H, W), int), np.zeros((H, W), int)
+    for y, x in np.argwhere(hm):
+        ns = list(neighbors(y, x, H, W))
+        rim = any(face[u, v] for u, v in ns)
+        edge = len(ns) < 8 or any(not hm[u, v] and not face[u, v] for u, v in ns)
+        ball = 0.62 - 0.32 * ((y - hy) - 0.45 * (x - hx)) / rad
+        code[y, x] = CODE['hoodTrim'] if rim else CODE['hood']
+        tone[y, x] = 0 if edge and not rim else int(np.clip(round((ball + (lum[y, x] - 150) / 500) * (TONES - 1)), 1, TONES - 1))
+    at = []
+    for i in range(len(ATLAS[n]['frames'])):
+        a = np.asarray(sprite(n, i)).astype(int)
+        best = (1e9, 0, 0)
+        for dy in range(-4, 5):
+            for dx in range(-8, 16):
+                y0 = max(0, -dy)
+                if x_out(mx0 + dx, mx1 + dx, a.shape[1]) or mh + dy > a.shape[0]:
+                    continue
+                e = np.abs(a[y0 + dy:mh + dy, mx0 + dx:mx1 + dx] - ref[y0:mh, mx0:mx1]).mean()
+                best = min(best, (e, dx, dy))
+        at.append([best[1], best[2]])
+    top = int(np.argwhere(hm)[:, 0].min())
+    return {'w': W, 'h': H, 'hood': rle(code, tone), 'at': at, 'gloves': [gloves(cls, i) for i in range(len(at))], 'head': [round(float(np.argwhere(hm & (Y <= top + 1))[:, 1].mean()), 1), top]}
+
+
+def gloves(cls, i):
+    """Luvas da Maga e do Assassino: a pele em volta do punho da frente (grip.json) e da mão de trás (paperdoll.json)."""
+    a = np.asarray(sprite('pd_' + cls, i)).astype(int)
+    H, W = a.shape[:2]
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    Y, X = np.mgrid[0:H, 0:W]
+    skin = (a[..., 3] > 60) & (r > 95) & (r > g + 14) & (g > b - 4) & (b > r * 0.34) & (b < g + 4)
+    P = PD[cls][i]
+    fx, fy = GRIP['fist'][cls][i]
+    m = skin & ((X + 0.5 - fx) ** 2 + (Y + 0.5 - fy) ** 2 <= 4.4 ** 2)
+    # mão de trás: a ponta de pele mais afastada da frente, na faixa das mãos
+    reach = skin & (Y >= P['neck'] + 2) & (Y <= P['hips'][1] + (5 if cls == 'mage' else 3)) & (X < fx - 7) & (X <= P['hips'][0] + 1)
+    reach = max(comps(reach), key=lambda c: c.sum()) if reach.any() else reach
+    if reach.sum() >= 6 and (cls, i) != ('assassin', 19):   # nesse quadro só o pé está atrás
+        ys, xs = np.nonzero(reach)
+        k = np.argmax(ys * 1.0 - xs * 0.9)
+        m |= skin & (Y >= P['neck'] + 2) & ((X - xs[k] - 1.5) ** 2 + (Y - ys[k] + 1.5) ** 2 <= 4.2 ** 2)
+    lum = 0.35 * r + 0.5 * g + 0.15 * b
+    # contorno escuro colado na luva acompanha a cor dela
+    code = np.where(m, CODE['hand'], 0)
+    tone = np.clip(np.round((lum - 60) / 170 * (TONES - 1)), 0, TONES - 1).astype(int)
+    return rle(code, tone)
+
+
+def x_out(a, b, w):
+    return a < 0 or b > w
+
+
 def main():
     frames = [regions(i) for i in range(len(ATLAS['pd_warrior']['frames']))]
     names = sorted(n for n in ATLAS if n.startswith('gb_') or (n.startswith('gs_') and n.rsplit('_', 1)[1] in ('armor', 'arms', 'pants')))
+    # peças clássicas: as cores do próprio ícone
+    eq = open(os.path.join(ROOT, 'src', 'data', 'equipment.ts')).read()
+    for i, slot in re.findall(r"\{ id: '(\w+)'[^\n]*?slot: '(armor|boots|gloves)'", eq):
+        icon = re.search(r"id: '%s'[^\n]*icon: '(\w+)'" % i, eq)
+        names.append(icon.group(1) if icon else 'icon_' + i)
     data = {'regions': REGIONS, 'tones': TONES,
             'frames': [{'w': f['size'][0], 'h': f['size'][1], 'body': rle(f['code'], f['tone']), 'hood': rle(f['hood'], f['htone']),
                         'head': f['head'], 'neck': f['neck']} for f in frames],
-            'ramps': {n: ramp(n) for n in names}}
+            'heads': {c: head_hood(c) for c in HEADS},
+            # luvas do set com as cores da armadura do mesmo set (o desenho das luvas tem pele do braço no meio)
+            'ramps': {n: ramp(re.sub(r'_arms$', '_armor', n)) for n in names}}
     path = os.path.join(ROOT, 'src', 'data', 'dress.json')
     json.dump(data, open(path, 'w'), separators=(',', ':'))
     print('ok →', path, os.path.getsize(path) // 1024, 'KB')
