@@ -14,6 +14,8 @@ import { dollLook } from '../../src/game/art/layers';
 import { loadProgress, newProgress, type Progress } from '../../src/game/progress';
 import { computeStats } from '../../src/game/stats';
 import { World, type Enemy } from '../../src/game/world';
+import { newMind, smarts, tactics, unlocked } from '../../src/game/enemy-ai';
+import { REGIONS } from '../../src/data/campaign';
 import type { EnemyDef } from '../../src/types';
 
 const DT = 1 / 60, SAVE = 'lumen-save-v1';
@@ -308,6 +310,111 @@ test('dados: toda fase tem música e todo item sorteado existe', () => {
     }
   }
   ok(getStage('s100').portals.length === 2, 's100');
+});
+
+// ── inteligência dos inimigos ──
+
+/** Coloca um inimigo com a esperteza dada perto do jogador, com a luta já valendo. */
+function foe(w: World, id: string, dx: number, iq: number): Enemy {
+  const e = spawn(w, id, w.player.x + dx, w.terrain.groundAt(w.player.x + dx));
+  e.mind = newMind(iq);
+  e.mind.dodgeCd = 0;
+  return e;
+}
+
+test('IA: a esperteza cresce com a fase e o chefe final é o mais esperto', () => {
+  const lvls = [1, 10, 30, 60, 102].map((l) => smarts(l, getEnemy('shadow_wolf')));
+  ok(lvls.every((v, i) => !i || v > lvls[i - 1]), `não cresce: ${lvls}`);
+  ok(smarts(12, getEnemy('moss_guardian')) > smarts(12, getEnemy('shadow_wolf')), 'chefe igual ao comum');
+  ok(tactics(1).combo > tactics(0.15).combo && tactics(1).dodge > tactics(0.15).dodge, 'táticas não mudam');
+});
+
+test('IA: inimigo esperto desvia mais que o do começo', () => {
+  const count = (iq: number) => {
+    let n = 0;
+    for (let k = 0; k < 60; k++) {
+      const g = game(); const w = go(g, 's01');
+      const e = foe(w, 'shadow_wolf', 85, iq); e.abilityCd = e.abilityCd.map(() => 99);
+      run(g, 0.1); w.player.facing = 1; tap('KeyJ');
+      for (let t = 0; t < 0.5; t += DT) { g.update(DT); if (e.state === 'dodge') { n++; break; } }
+    }
+    return n;
+  };
+  const low = count(0.15), high = count(1);
+  ok(high >= low * 2 && high > 15, `desvios: ${low} no começo, ${high} no fim`);
+});
+
+test('IA: a defesa segura o golpe leve de frente, não o pesado nem o das costas', () => {
+  const g = game(); const w = go(g, 's01');
+  const e = foe(w, 'rust_golem', 60, 1); e.facing = -1;
+  e.state = 'guard'; ok(w.ai.guardMul(e, 60, false) < 0.5, 'golpe leve passou');
+  ok(w.ai.guardMul(e, -60, false) === 1, 'defendeu pelas costas');
+  ok(w.ai.guardMul(e, 200, true) > 0.5 && (e.state as string) === 'recover', 'golpe pesado não quebrou a defesa');
+});
+
+test('IA: nem todos atacam juntos, e os outros cercam pelos dois lados', () => {
+  const g = game({ level: 60 }); const w = go(g, 's35');
+  for (let i = 0; i < 7; i++) foe(w, 'dune_hound', 90 + i * 25, 0.6);
+  let left = false;
+  for (let t = 0; t < 6; t += DT) {
+    w.player.hp = w.player.maxHp; g.update(DT);
+    const mobs = w.enemies.filter((e) => !e.dead);
+    ok(mobs.filter((e) => e.mind.token).length <= tactics(0.7).attackers, 'atacantes demais');
+    if (mobs.some((e) => e.x < w.player.x - 20)) left = true;
+  }
+  ok(left, 'ninguém deu a volta');
+});
+
+test('IA: todo golpe especial de todo inimigo executa e termina', () => {
+  for (const def of ENEMIES) (def.abilities ?? []).forEach((a, i) => {
+    const g = game({ level: 50 }); const w = go(g, 's01');
+    const e = foe(w, def.id, 110, 1); e.phase = 3;
+    e.state = 'ability'; e.ability = i; e.timer = 0.05; e.target = { x: w.player.x, y: w.player.y };
+    e.mind.volley = a.kind === 'volley' ? a.count : 0;
+    e.abilityCd = e.abilityCd.map(() => 99); let done = false;
+    for (let t = 0; t < 5 && !done; t += DT) { w.player.hp = w.player.maxHp; w.player.invuln = 1; g.update(DT); done = e.state === 'recover' || e.state === 'chase'; }
+    ok(done, `${def.id} travou em ${a.kind} (${e.state})`);
+    ok(Number.isFinite(e.x) && Number.isFinite(e.y) && e.y <= w.terrain.groundAt(e.x) + 8, `${def.id} saiu do mapa em ${a.kind}`);
+    g.world.render(fakeCtx());
+  });
+});
+
+test('IA: pular desvia da onda no chão; parado leva dano', () => {
+  const hit = (jump: boolean) => {
+    const g = game({ level: 50 }); const w = go(g, 's01'); const p = w.player;
+    run(g, 0.1); const hp = p.hp;
+    w.ai.waves.push({ x: p.x + 60, y: p.y, dir: -1, speed: 210, left: 260, atk: 20, color: '#fff', hit: false, t: 0 });
+    run(g, 0.1); if (jump) tap('Space'); run(g, 0.7);
+    return p.hp < hp;
+  };
+  ok(hit(false) && !hit(true), 'a onda ignora o pulo ou não acerta');
+});
+
+test('IA: chefe guarda golpes para a 2ª e a 3ª fase', () => {
+  for (const r of REGIONS) {
+    const list = getEnemy(r.boss).abilities!;
+    const n = [1, 2, 3].map((ph) => list.filter((a) => unlocked(a, 1, ph)).length);
+    ok(n[0] < n[1] && n[1] < n[2], `${r.boss}: ${n}`);
+  }
+});
+
+test('horda: grupos entram aos poucos, a tela não enche e a recompensa da onda não muda', () => {
+  const g = game({ level: 80 }); const w = go(g, 's77');
+  const wave = w.stage.waves.find((x) => (x.reserves?.length ?? 0) > 0)!;
+  const cost = (gs: { enemyId: string; count: number }[]) => gs.reduce((a, x) => a + getEnemy(x.enemyId).exp * x.count, 0);
+  const count = (gs: { count: number }[]) => gs.reduce((a, x) => a + x.count, 0);
+  const total = count(wave.enemies) + wave.reserves!.reduce((a, x) => a + count(x), 0);
+  w.stage = { ...w.stage, waves: [{ ...wave, triggerX: 0 }] };
+  let most = 0, exp = 0; const seen = new Set<Enemy>();
+  for (let t = 0; t < 60 && !w.cleared; t += DT) {
+    w.player.hp = w.player.maxHp; g.update(DT);
+    const alive = w.enemies.filter((e) => !e.dead); most = Math.max(most, alive.length);
+    for (const e of alive) if (!seen.has(e)) { seen.add(e); exp += e.def.exp * e.rewardMul; }
+    if (alive.length && Math.floor(t * 60) % 60 === 0) { alive[0].dead = true; alive[0].deadTimer = 0; }
+  }
+  ok(w.cleared && seen.size === total, `entraram ${seen.size} de ${total}`);
+  ok(most <= Math.max(count(wave.enemies), 6), `${most} vivos ao mesmo tempo`);
+  ok(Math.abs(exp - cost(wave.enemies)) < 1, `EXP ${exp} em vez de ${cost(wave.enemies)}`);
 });
 
 console.log(failed ? `\n${failed} teste(s) falharam` : '\nTodos os testes passaram');

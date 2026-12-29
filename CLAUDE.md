@@ -28,3 +28,5 @@
   `?seed=N` muda a composição, `?bg=classic` volta ao cenário antigo. Gameplay e colisões não dependem dele.
 - Bugs corrigidos e pendências: `docs/BUGS.md`. Depois de mexer na lógica: `npm run test:bugs` (regressões) e
   `npm run test:fuzz` (jogador automático em todas as fases); toque: `npm run build && npm run test:touch`.
+- Inteligência, golpes e hordas dos inimigos: `docs/INIMIGOS.md`. Depois de mexer: `npm run test:bugs`, `npm run test:fuzz`
+  e `npm run test:duel` (compara a dificuldade).

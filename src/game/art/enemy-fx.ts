@@ -29,11 +29,12 @@ function rgb(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1, 7), 16);
   return [n >> 16, (n >> 8) & 255, n & 255];
 }
-const mix = (hex: string, to: number, k: number, a = 1): string => {
+/** Cor puxada para o branco (to = 255) ou para o preto (0). */
+export const mix = (hex: string, to: number, k: number, a = 1): string => {
   const [r, g, b] = rgb(hex).map((v) => Math.round(v + (to - v) * k));
   return `rgba(${r},${g},${b},${a})`;
 };
-const disc = (ctx: Ctx, x: number, y: number, r: number, fill: string | CanvasGradient) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
+export const disc = (ctx: Ctx, x: number, y: number, r: number, fill: string | CanvasGradient) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
 
 export interface ShotArt { x: number; y: number; vx: number; vy: number; dist: number; r: number; color: string; fx?: string }
 

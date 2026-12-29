@@ -7,9 +7,11 @@ import type { SoundName } from '../engine/audio';
 import type { StatKey } from '../data/goals';
 import type { Input } from '../engine/input';
 import { VIEW_W, VIEW_H } from '../engine/view';
-import type { EnemyDef, HumanLook, NpcDef, PortalDef, SkillDef, StageDef } from '../types';
+import type { EnemyDef, HumanLook, NpcDef, PortalDef, SkillDef, StageDef, WaveDef } from '../types';
 import { drawHuman, OUTLINE } from './art/human';
 import { drawMonster } from './art/monsters';
+import { drawAiTelegraph, drawEnemyHazards } from './art/enemy-attacks';
+import { EnemyAI, newMind, smarts, type Mind } from './enemy-ai';
 import { glow } from './art/scene3d';
 import { dollLook, drawDoll, rigFps, rigFrames, rigPose, type DollPose, type RigAnim } from './art/layers';
 import { drawTerrain } from './art/ground';
@@ -31,7 +33,7 @@ const PLAYER_SPEED = 140;
 /** Tempo atordoado ao levar dano (a animação de dano acompanha). */
 const HURT_STUN = 0.3;
 /** altura do corpo do jogador (para acertos) */
-const PLAYER_H = 44;
+export const PLAYER_H = 44;
 
 // Combo do ataque básico: 3 golpes
 const COMBO = [
@@ -164,7 +166,18 @@ interface Spell {
 
 export interface Enemy extends Body {
   def: EnemyDef;
-  state: 'chase' | 'windup' | 'recover' | 'ability' | 'charging';
+  /** dodge: recuando ou saltando para desviar; guard: defendendo de frente; leaping: no ar, caindo sobre o jogador */
+  state: 'chase' | 'windup' | 'recover' | 'ability' | 'charging' | 'leaping' | 'dodge' | 'guard';
+  /** duração total do estado atual; `timer` é o que falta: 1 - timer / stateDur vai de 0 a 1 */
+  stateDur: number;
+  /** decisões e memória (enemy-ai.ts) */
+  mind: Mind;
+  /** golpe da sequência básica que está saindo (0, 1, 2) */
+  comboStep: number;
+  /** fase do chefe (1 a 3, a cada terço da vida); comuns ficam na 1 */
+  phase: number;
+  /** parte da recompensa que este inimigo dá (hordas dividem a da onda) */
+  rewardMul: number;
   /** nível do monstro (define a força) */
   level: number;
   /** atributos já multiplicados pela força da fase */
@@ -269,7 +282,7 @@ export function levelColor(monster: number, player: number): string {
 }
 
 /** Caixa vertical do corpo do monstro (topo/base), para acertos. */
-function enemyBox(e: { y: number; radius: number; def: EnemyDef }): { top: number; bottom: number } {
+export function enemyBox(e: { y: number; radius: number; def: EnemyDef }): { top: number; bottom: number } {
   const r = e.radius;
   if (hasSprite(e.def.sprite)) {
     // com sprite: a caixa acompanha o tamanho do desenho
@@ -301,7 +314,7 @@ const MINI_FX: Record<string, Partial<Record<'shot' | 'slam' | 'summon', string>
   fallen_knight: { slam: 'fxspecial' }, dark_mage: { shot: 'fxspecial', slam: 'fxspecial' },
 };
 
-function bossFx(def: EnemyDef, kind: 'shot' | 'slam' | 'summon'): string | undefined {
+export function bossFx(def: EnemyDef, kind: 'shot' | 'slam' | 'summon'): string | undefined {
   const mini = def.bossAnim && MINI_FX[def.bossAnim]?.[kind];
   if (mini) return `boss_${def.bossAnim}_${mini}`;
   const m = def.bossAnim && BOSS_FX[def.bossAnim];
@@ -323,7 +336,8 @@ export class World {
   npcs: { def: NpcDef; x: number; y: number; look: HumanLook; seed: number }[];
   playerLook: HumanLook;
   enemies: Enemy[] = [];
-  private projectiles: Projectile[] = [];
+  readonly ai = new EnemyAI(this);
+  projectiles: Projectile[] = [];
   private pickups: Pickup[] = [];
   /** bônus ativos: nome -> segundos restantes */
   buffs: Record<string, number> = {};
@@ -332,9 +346,9 @@ export class World {
   /** evento de tesouro ativo nesta fase (nome do item-tema) */
   event: string | null = null;
   private spells: Spell[] = [];
-  private enemyShots: EnemyShot[] = [];
+  enemyShots: EnemyShot[] = [];
   private texts: FloatText[] = [];
-  private effects: Effect[] = [];
+  effects: Effect[] = [];
   private particles: Particle[] = [];
   /** congela o mundo por instantes no impacto (sensação de peso) */
   private hitStop = 0;
@@ -365,6 +379,10 @@ export class World {
   camX = 0;
   waveIndex = 0;
   waveActive = false;
+  /** grupos da horda que ainda vão entrar */
+  private reserves: WaveDef['enemies'][] = [];
+  private hordeSize = 0;
+  private waveReward = 1;
   cleared: boolean;
   time = 0;
 
@@ -429,13 +447,13 @@ export class World {
     this.player.mp = this.player.maxMp;
   }
 
-  private sound(name: SoundName): void {
+  sound(name: SoundName): void {
     if (this.soundsThisFrame.has(name)) return; // evita somar 5 sons iguais num golpe em área
     this.soundsThisFrame.add(name);
     this.hooks.sound(name);
   }
 
-  private shake(mag: number, dur: number): void {
+  shake(mag: number, dur: number): void {
     if (mag >= this.shakeMag * (this.shakeT / this.shakeDur)) {
       this.shakeMag = mag;
       this.shakeT = dur;
@@ -447,7 +465,7 @@ export class World {
     this.hitStop = Math.max(this.hitStop, t);
   }
 
-  private burst(x: number, y: number, z: number, count: number, color: string, speed: number, size = 2.5, gravity = 300): void {
+  burst(x: number, y: number, z: number, count: number, color: string, speed: number, size = 2.5, gravity = 300): void {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = speed * (0.4 + Math.random() * 0.8);
@@ -545,7 +563,7 @@ export class World {
     }
   }
 
-  private floatText(x: number, y: number, str: string, color: string, size = 13, life = 0.7): void {
+  floatText(x: number, y: number, str: string, color: string, size = 13, life = 0.7): void {
     this.texts.push({ x: x + (Math.random() - 0.5) * 10, y, text: str, color, life, maxLife: life, size });
   }
 
@@ -606,7 +624,7 @@ export class World {
     // chefe trocando de fase (a cada 1/3 da vida): aviso e tremor
     const bs = this.boss;
     if (bs) {
-      const ph = bs.hp / bs.maxHp > 0.66 ? 1 : bs.hp / bs.maxHp > 0.33 ? 2 : 3;
+      const ph = bs.phase;
       if (ph > this.bossPhase) { this.bossPhase = ph; this.hooks.toast(ph === 3 ? `${bs.def.name}: fase final!` : `${bs.def.name}: fase ${ph}!`); this.shake(7, 0.5); this.sound('roar'); }
     } else this.bossPhase = 1;
     for (const id in p.cooldowns) p.cooldowns[id] = Math.max(0, p.cooldowns[id] - dt);
@@ -630,11 +648,13 @@ export class World {
       this.updatePlayer(dt, input);
     }
 
+    this.ai.begin(dt);
     for (const e of this.enemies) this.updateEnemy(e, dt);
     this.enemies = this.enemies.filter((e) => !e.dead || e.deadTimer > 0);
     this.separateEnemies();
     this.updateProjectiles(dt);
     this.updateEnemyShots(dt);
+    this.ai.update(dt);
     this.updateSpells(dt);
 
     this.comboT = Math.max(0, this.comboT - dt);
@@ -878,6 +898,7 @@ export class World {
 
   private castPower(skill: SkillDef): void {
     const p = this.player;
+    this.ai.attackId++;
     const dur = skill.castTime ?? 0.4;
     p.castAnim = skill.id;
     p.castT = 0;
@@ -996,7 +1017,7 @@ export class World {
   }
 
   /** Efeito visual de chefe parado num ponto (sem dano: o dano é do ataque). */
-  private bossEffect(name: string, x: number, y: number, dur: number, dir: number, scale = 1): void {
+  bossEffect(name: string, x: number, y: number, dur: number, dir: number, scale = 1): void {
     this.spells.push({
       name, x, y, ground: y, dir, t: 0, dur, hits: [], hitIdx: 0, radius: 0, mul: 0, knock: 0, color: '#c49bff',
       falling: false, landed: false, tick: 0, tickT: 0, scale,
@@ -1091,6 +1112,7 @@ export class World {
 
   private startAnim(kind: ActionAnim, dur: number): void {
     const p = this.player;
+    this.ai.attackId++;
     p.anim = kind;
     p.animT = 0;
     p.animDur = dur;
@@ -1114,6 +1136,7 @@ export class World {
   }
 
   private damageEnemy(e: Enemy, mul: number, knock: number, heavy = false): void {
+    mul *= this.ai.guardMul(e, knock, heavy);
     const crit = Math.random() < this.stats.crit + (this.buffs.crit ? 0.2 : 0);
     const boost = (this.player.empowerT > 0 ? 1.6 : 1) * (this.buffs.atk ? 1.3 : 1);
     const dmg = calcDamage(this.stats.atk, e.armor, mul * boost) * (crit ? 2 : 1);
@@ -1123,7 +1146,7 @@ export class World {
     e.hitStun = e.def.boss ? 0.06 : 0.28;
     e.vx = knock * resist;
     // golpe interrompe o preparo de inimigos comuns (não de chefes)
-    if (!e.def.boss && (e.state === 'windup' || e.state === 'ability')) { e.state = 'recover'; e.timer = 0.4; }
+    this.ai.hurt(e);
     const bodyZ = e.def.shape === 'flyer' ? e.radius * 2.6 : e.radius * 1.2;
     // números: crítico grande e dourado, com "CRÍTICO!" em cima
     this.floatText(e.x, e.y - e.radius * 2.6, `${dmg}`, crit ? '#ffd36b' : heavy ? '#ffe9c0' : '#fff', crit ? 30 : heavy ? 19 : 15, crit ? 1.0 : 0.75);
@@ -1158,14 +1181,14 @@ export class World {
     if (e.def.boss) this.hooks.stat('bosses');
     e.deadTimer = e.def.bossAnim ? 1.1 : 0.5;
     const pr = this.progress;
-    const gold = Math.round(e.gold * this.stats.goldMul * (this.event ? 1.5 : 1));
-    const exp = Math.round(e.exp * this.stats.expMul * (this.buffs.exp ? 1.5 : 1));
+    const gold = Math.round(e.gold * e.rewardMul * this.stats.goldMul * (this.event ? 1.5 : 1));
+    const exp = Math.round(e.exp * e.rewardMul * this.stats.expMul * (this.buffs.exp ? 1.5 : 1));
     const recent = this.texts.filter((t) => t.color === '#9ff0a0' && t.life > 0.5).length;
     this.floatText(e.x, e.y - 10 + recent * 12, `+${exp} EXP`, '#9ff0a0', 10, 0.9);
     // moedas e itens saltam do inimigo; o personagem pega passando perto
     this.spawnPickup({ kind: 'gold', amount: gold }, e.x, e.y - 20);
     const luck = this.buffs.luck ? 1.5 : 1;
-    for (const d of rollEnemyDrops(e.def, e.level, luck, !!this.event, pr, this.stage.region)) this.spawnPickup(d, e.x, e.y - 20);
+    for (const d of rollEnemyDrops(e.def, e.level, luck * e.rewardMul, !!this.event, pr, this.stage.region)) this.spawnPickup(d, e.x, e.y - 20);
     // sequência de abates: a cada 3 seguidos, um bônus temporário
     this.streak++;
     this.streakT = 4;
@@ -1187,7 +1210,7 @@ export class World {
     }
     for (const d of e.def.drops ?? []) {
       const id = fitForClass(d.itemId, pr.classId);
-      if (id && Math.random() < d.chance && !pr.owned.includes(id)) {
+      if (id && Math.random() < d.chance * e.rewardMul && !pr.owned.includes(id)) {
         pr.owned.push(id);
         const on = autoEquip(pr, id);
         if (on) this.refreshStats();
@@ -1352,6 +1375,7 @@ export class World {
     e.vx *= Math.pow(0.003, dt);
     if (e.dead) { e.deadTimer -= dt; this.enemyPhysics(e, 0, dt); return; }
     for (let i = 0; i < e.abilityCd.length; i++) e.abilityCd[i] -= dt;
+    if (e.def.boss) { const k = e.hp / e.maxHp; e.phase = Math.max(e.phase, k > 0.66 ? 1 : k > 0.33 ? 2 : 3); }
     if (e.def.enrage && !e.enraged && e.hp < e.maxHp / 2) {
       e.enraged = true;
       e.speed *= 1.35;
@@ -1360,7 +1384,9 @@ export class World {
       this.sound('wave');
       this.burst(e.x, e.y, e.radius, 30, '#ff4040', 220, 3);
     }
-    const walk = this.enemyBrain(e, dt);
+    this.ai.trackDuration(e);
+    const walk = this.ai.think(e, dt);
+    this.ai.trackDuration(e);
     this.enemyPhysics(e, walk, dt);
   }
 
@@ -1383,204 +1409,10 @@ export class World {
     }
   }
 
-  /** Decide o que o inimigo faz neste quadro. Retorna a velocidade horizontal desejada. */
-  private enemyBrain(e: Enemy, dt: number): number {
-    if (e.def.shape === 'flyer') e.vy = 0;
-    if (e.hitStun > 0) { e.hitStun -= dt; return 0; }
-    const p = this.player;
-    const dx = p.x - e.x, dy = p.y - e.y;
-    const d = e.def;
-    const locked = e.state === 'windup' || e.state === 'ability' || e.state === 'charging';
-    if (!locked) e.facing = Math.sign(dx) || e.facing;
-    const sameLevel = this.overlapsPlayer(e, 6);
-
-    if (e.state === 'windup') {
-      e.timer -= dt;
-      if (e.timer <= 0) {
-        const reach = d.attackRange + p.radius;
-        if (!p.dead && Math.abs(dx) < reach && Math.sign(dx) === e.facing && this.overlapsPlayer(e, 10)) {
-          this.hitPlayer(e);
-        }
-        e.state = 'recover';
-        e.timer = d.attackCooldown * (e.enraged ? 0.6 : 1);
-        e.strike = 1;
-        e.atkAlt++;
-      }
-      return 0;
-    }
-    if (e.state === 'ability') {
-      e.timer -= dt;
-      if (e.timer <= 0) this.executeAbility(e);
-      return 0;
-    }
-    if (e.state === 'charging') return this.updateCharge(e, dt);
-    if (e.state === 'recover') {
-      e.timer -= dt;
-      if (e.timer <= 0) e.state = 'chase';
-    }
-    if (p.dead) return 0;
-    if (e.state === 'chase' && this.tryAbility(e, dx, dy)) return 0;
-
-    const speed = e.speed * (e.state === 'recover' ? 0.35 : 1);
-    const reach = d.attackRange * 0.7 + p.radius;
-    if (d.shape === 'flyer') {
-      // voa até ficar ao lado do jogador, na altura do peito
-      const side = Math.sign(dx || 1);
-      const tx = p.x - side * reach, ty = p.y + e.radius * 2.6 - 26 + Math.sin(this.time * 2 + e.seed) * 8;
-      const mx = tx - e.x, my = ty - e.y, ml = Math.hypot(mx, my);
-      if (ml > 3) {
-        e.vy = (my / ml) * speed * 0.8;
-        e.moving = true;
-        if (e.state === 'chase' && Math.abs(dx) < d.attackRange + p.radius && sameLevel) { e.state = 'windup'; e.timer = d.windup * (e.enraged ? 0.75 : 1); }
-        return (mx / ml) * speed;
-      }
-    } else {
-      let walk = Math.abs(dx) > reach ? Math.sign(dx) * speed : 0;
-      const plat = this.terrain.platformAt(e.x, e.y);
-      // não cai da plataforma à toa (só se o jogador estiver mais embaixo). Fora da tela durante a onda ele desce:
-      // o jogador não pode ir até lá e a onda nunca terminaria
-      const outside = this.waveActive && (e.x < this.camX || e.x > this.camX + VIEW_W);
-      if (plat && walk !== 0 && dy <= 20 && !outside) {
-        const nx = e.x + Math.sign(walk) * e.radius;
-        if (nx < plat.x0 || nx > plat.x1) walk = 0;
-      }
-      // jogador mais alto e perto: pula atrás dele
-      if (e.onGround && dy < -40 && Math.abs(dx) < 130 && e.jumpCd <= 0) {
-        e.vy = -JUMP_SPEED * (0.9 + Math.random() * 0.1);
-        e.onGround = false;
-        e.jumpCd = 1.3 + Math.random();
-      }
-      // jogador mais embaixo: desce da plataforma
-      if (plat && dy > 40 && Math.abs(dx) < 70) e.dropT = 0.3;
-      e.moving = walk !== 0 && e.onGround;
-      if (e.state === 'chase' && Math.abs(dx) < d.attackRange + p.radius && sameLevel && e.onGround) {
-        e.state = 'windup';
-        e.timer = d.windup * (e.enraged ? 0.75 : 1);
-        return 0;
-      }
-      return walk;
-    }
-    return 0;
-  }
-
   /** O corpo do inimigo está na mesma altura que o do jogador? */
-  private overlapsPlayer(e: Enemy, pad: number): boolean {
+  overlapsPlayer(e: Enemy, pad: number): boolean {
     const b = enemyBox(e), p = this.player;
     return b.top < p.y + pad && b.bottom > p.y - PLAYER_H - pad;
-  }
-
-  /** Começa um ataque especial se algum estiver pronto e fizer sentido agora. */
-  private tryAbility(e: Enemy, dx: number, dy: number): boolean {
-    const list = e.def.abilities;
-    if (!list?.length) return false;
-    const adx = Math.abs(dx);
-    const start = Math.floor(Math.random() * list.length);
-    for (let k = 0; k < list.length; k++) {
-      const i = (start + k) % list.length;
-      const a = list[i];
-      if (e.abilityCd[i] > 0) continue;
-      let ok = false;
-      switch (a.kind) {
-        case 'slam': ok = adx < a.radius * 0.8 && Math.abs(dy) < 50; break;
-        case 'charge': ok = adx > (e.def.boss ? 110 : 40) && adx < 460 && Math.abs(dy) < 60; break;
-        case 'shoot': ok = adx > 70 && adx < a.range; break;
-        case 'summon': ok = this.enemies.filter((o) => !o.dead && !o.def.boss).length < 5; break;
-      }
-      if (!ok) continue;
-      const p = this.player;
-      e.state = 'ability';
-      e.ability = i;
-      e.timer = a.windup * (e.enraged ? 0.75 : 1);
-      e.abilityCd[i] = a.cooldown * (e.enraged ? 0.6 : 1);
-      e.target = a.kind === 'slam' ? { x: e.x, y: e.y } : { x: p.x, y: p.y };
-      if (a.kind === 'charge' || a.kind === 'shoot') e.facing = Math.sign(dx) || e.facing;
-      return true;
-    }
-    return false;
-  }
-
-  private executeAbility(e: Enemy): void {
-    const a = e.def.abilities![e.ability];
-    const p = this.player;
-    e.state = 'recover';
-    e.timer = e.enraged ? 0.6 : 0.9;
-    e.strike = 1;
-    switch (a.kind) {
-      case 'slam': {
-        // onda de choque pelo chão: pega quem estiver perto e na mesma altura (pular desvia!)
-        if (!p.dead && Math.abs(p.x - e.x) < a.radius + p.radius && Math.abs(p.y - e.y) < 24) this.hitPlayer(e, a.damageMul);
-        this.shake(7, 0.3);
-        this.sound('thunder');
-        this.effects.push({ kind: 'ring', x: e.x, y: e.y, dir: 1, radius: a.radius, color: '#ff8060', life: 0.4, maxLife: 0.4 });
-        this.burst(e.x, e.y, 4, 26, '#c8b090', 240, 3, 260);
-        const sfx = bossFx(e.def, 'slam');
-        if (sfx) for (const k of [-1, -0.45, 0.45, 1]) this.bossEffect(sfx, e.x + k * a.radius * 0.8, e.y, 0.55, e.facing, Math.abs(k) < 0.5 ? 0.9 : 0.7);
-        break;
-      }
-      case 'charge': {
-        const t = e.target ?? { x: p.x, y: p.y };
-        const dir = Math.sign(t.x - e.x) || e.facing;
-        const dist = Math.abs(t.x - e.x) + 140;
-        e.facing = dir;
-        e.chargeVx = dir * a.speed;
-        e.chargeVy = 0;
-        e.chargeHit = false;
-        e.state = 'charging';
-        e.timer = Math.min(1.5, dist / a.speed);
-        this.sound('swing');
-        break;
-      }
-      case 'shoot': {
-        const b = enemyBox(e);
-        const oy = (b.top + b.bottom) / 2;
-        const base = Math.atan2(p.y - PLAYER_H / 2 - oy, p.x - e.x);
-        for (let i = 0; i < a.count; i++) {
-          const off = a.count > 1 ? (i / (a.count - 1) - 0.5) * a.spread * 2 : 0;
-          const ang = base + off;
-          this.enemyShots.push({
-            x: e.x + e.facing * e.radius * 0.7, y: oy, vx: Math.cos(ang) * a.speed, vy: Math.sin(ang) * a.speed,
-            dist: 0, range: a.range, atk: e.atk * a.damageMul, color: a.color, r: 6, fx: bossFx(e.def, 'shot'),
-          });
-        }
-        this.sound('wind');
-        break;
-      }
-      case 'summon': {
-        const def = getEnemy(a.enemyId);
-        for (let i = 0; i < a.count; i++) {
-          const side = i % 2 === 0 ? 1 : -1;
-          const mx = Math.max(0, Math.min(this.stage.width, e.x + side * (50 + Math.random() * 30)));
-          const m = this.spawnEnemy(def, mx, Math.min(e.y - 30, this.terrain.groundAt(mx)), -side, true);
-          this.burst(m.x, m.y, 10, 14, '#c49bff', 140, 2.5);
-          const zfx = bossFx(e.def, 'summon');
-          if (zfx) this.bossEffect(zfx, m.x, m.y + 30, 0.7, -side, 0.6);
-        }
-        this.sound('wave');
-        break;
-      }
-    }
-  }
-
-  private updateCharge(e: Enemy, dt: number): number {
-    const p = this.player;
-    const a = e.def.abilities![e.ability];
-    e.moving = true;
-    e.timer -= dt;
-    if (Math.random() < 0.5) this.burst(e.x - e.facing * e.radius, e.y, 2, 1, '#c8b090', 60, 3, 100);
-    if (!e.chargeHit && !p.dead && Math.abs(p.x - e.x) < e.radius + p.radius && this.overlapsPlayer(e, 4)) {
-      e.chargeHit = true;
-      this.hitPlayer(e, a.kind === 'charge' ? a.damageMul : 1);
-    }
-    const minX = this.waveActive ? this.camX - 20 : 0;
-    const maxX = this.waveActive ? this.camX + VIEW_W + 20 : this.stage.width;
-    if (e.timer <= 0 || e.x < minX || e.x > maxX) {
-      e.x = Math.max(minX, Math.min(maxX, e.x));
-      e.state = 'recover';
-      e.timer = e.enraged ? 0.7 : 1.1;
-      this.shake(3, 0.15);
-      return 0;
-    }
-    return e.chargeVx;
   }
 
   private updateEnemyShots(dt: number): void {
@@ -1599,7 +1431,7 @@ export class World {
   }
 
   /** Cria um inimigo com atributos ajustados à força da fase. */
-  private spawnEnemy(def: EnemyDef, x: number, y: number, facing: number, summoned = false): Enemy {
+  spawnEnemy(def: EnemyDef, x: number, y: number, facing: number, summoned = false): Enemy {
     // nível: o da fase, às vezes +1; chefe intermediário +2; chefe da região +3
     const base = this.stage.level ?? 1;
     const level = def.boss ? base + (def.hp >= 600 ? 3 : 2) : base + (!summoned && Math.random() < 0.35 ? 1 : 0);
@@ -1614,17 +1446,17 @@ export class World {
       speed: def.speed * (1 + Math.min(0.3, (pw - 1) * 0.03)),
       hitStun: 0, flash: 0, state: 'chase', timer: 0, dead: false, deadTimer: 0, seed: Math.random() * 10, strike: 0, moving: false,
       abilityCd: (def.abilities ?? []).map((a) => a.cooldown * (0.3 + Math.random() * 0.5)),
-      ability: -1, enraged: false, target: null, chargeVx: 0, chargeVy: 0, chargeHit: false,
+      ability: -1, enraged: false, mind: newMind(smarts(base, def)), comboStep: 0, phase: 1, rewardMul: 1, stateDur: 1, target: null, chargeVx: 0, chargeVy: 0, chargeHit: false,
     };
     this.enemies.push(e);
     return e;
   }
 
-  private hitPlayer(e: Enemy, mul = 1): void {
+  hitPlayer(e: Enemy, mul = 1): void {
     this.damagePlayer(e.atk * mul, e.facing, !!e.def.boss);
   }
 
-  private damagePlayer(atk: number, dir: number, heavy: boolean): void {
+  damagePlayer(atk: number, dir: number, heavy: boolean): void {
     const p = this.player;
     if (p.invuln > 0 || p.dead) return;
     let dmg = calcDamage(atk, this.stats.def, 1);
@@ -1701,7 +1533,11 @@ export class World {
   private updateWaves(): void {
     if (this.cleared) return;
     if (this.waveActive) {
-      if (this.enemies.some((e) => !e.dead)) return;
+      const alive = this.enemies.filter((e) => !e.dead);
+      // horda: o próximo grupo entra quando sobram poucos, então a tela nunca enche mais do que antes
+      if (this.reserves.length && alive.length <= 2 && !this.player.dead) { this.callReserves(); return; }
+      if (alive.length) return;
+      this.ai.clear();
       this.waveActive = false;
       this.waveIndex++;
       if (this.waveIndex >= this.stage.waves.length) {
@@ -1732,19 +1568,13 @@ export class World {
     const wave = this.stage.waves[this.waveIndex];
     if (!wave || this.player.x < wave.triggerX) return;
     this.waveActive = true;
-    let n = 0;
-    for (const group of wave.enemies) {
-      const def = getEnemy(group.enemyId);
-      for (let i = 0; i < group.count; i++, n++) {
-        const fromLeft = n % 3 === 2 && this.camX > 60;
-        const x = fromLeft ? this.camX - 30 - Math.random() * 40 : this.camX + VIEW_W + 30 + Math.random() * 60;
-        // aparece no chão ou em cima de uma plataforma; voadores no ar
-        const tops = this.terrain.surfacesAt(x);
-        let y = Math.random() < 0.3 ? tops[Math.floor(Math.random() * tops.length)] : tops[tops.length - 1];
-        if (def.shape === 'flyer') y = this.terrain.groundAt(x) - 70 - Math.random() * 60;
-        this.spawnEnemy(def, x, y, fromLeft ? 1 : -1);
-      }
-    }
+    this.reserves = [...(wave.reserves ?? [])];
+    this.hordeSize = this.reserves.length;
+    // a recompensa da onda é a mesma: a horda divide entre mais inimigos
+    const worth = (gs: WaveDef['enemies']) => gs.reduce((a, g) => a + getEnemy(g.enemyId).exp * g.count, 0);
+    this.waveReward = worth(wave.enemies) / (worth(wave.enemies) + this.reserves.reduce((a, g) => a + worth(g), 0));
+    this.spawnGroup(wave.enemies);
+    if (this.hordeSize) this.hooks.toast(`Horda! ${this.hordeSize + 1} grupos de inimigos`);
     this.sound('wave');
     const bossDef = wave.enemies.map((g) => getEnemy(g.enemyId)).find((d) => d.boss);
     if (bossDef) {
@@ -1753,6 +1583,34 @@ export class World {
       this.sound('roar');
       this.shake(9, 1.0);
       this.hooks.vibrate(200);
+    }
+  }
+
+  private callReserves(): void {
+    // o reforço é mais frágil: a horda pesa pela quantidade, não por inimigos mais duros
+    this.spawnGroup(this.reserves.shift()!, 0.65, 0.7);
+    this.hooks.toast(this.reserves.length ? `Horda: grupo ${this.hordeSize + 1 - this.reserves.length} de ${this.hordeSize + 1}` : 'Horda: último grupo!');
+    this.sound('wave');
+    this.shake(4, 0.3);
+  }
+
+  /** Coloca um grupo em volta da tela: maioria pela frente, um terço pelas costas. */
+  private spawnGroup(groups: WaveDef['enemies'], hpMul = 1, atkMul = 1): void {
+    let n = 0;
+    for (const group of groups) {
+      const def = getEnemy(group.enemyId);
+      for (let i = 0; i < group.count; i++, n++) {
+        const fromLeft = n % 3 === 2 && this.camX > 60;
+        const x = fromLeft ? this.camX - 30 - Math.random() * 40 : this.camX + VIEW_W + 30 + Math.random() * 60;
+        // aparece no chão ou em cima de uma plataforma; voadores no ar
+        const tops = this.terrain.surfacesAt(x);
+        let y = Math.random() < 0.3 ? tops[Math.floor(Math.random() * tops.length)] : tops[tops.length - 1];
+        if (def.shape === 'flyer') y = this.terrain.groundAt(x) - 70 - Math.random() * 60;
+        const e = this.spawnEnemy(def, x, y, fromLeft ? 1 : -1);
+        e.rewardMul = this.waveReward;
+        e.maxHp = e.hp = Math.max(1, Math.round(e.hp * hpMul));
+        e.atk *= atkMul;
+      }
     }
   }
 
@@ -1819,6 +1677,7 @@ export class World {
     }
     for (const pr of this.projectiles) out.push({ x: pr.x, y: pr.y, r: Math.max(22, pr.skill.radius * 2.2), color: pr.skill.color, a: 0.5 });
     for (const sh of this.enemyShots) out.push({ x: sh.x, y: sh.y, r: 22, color: sh.color, a: 0.45 });
+    out.push(...this.ai.lights());
     return out;
   }
 
@@ -1862,6 +1721,7 @@ export class World {
     ctx.save();
     ctx.translate(-camX, -camY);
     this.drawSpells(ctx);
+    drawEnemyHazards(ctx, this.ai, this.time);
     for (const k of this.pickups) {
       const bob = k.landed ? Math.sin(this.time * 4 + k.x) * 2 : 0;
       const rare = k.drop.kind !== 'gold' && k.drop.kind !== 'bag' || (k.drop.kind === 'bag' && /^(chest|key|card|rune|orb|e_|gem|ev_|pot_mp3|pot_elixir)/.test(k.drop.id));
@@ -2131,8 +1991,11 @@ export class World {
   private drawTelegraph(ctx: CanvasRenderingContext2D, e: Enemy): void {
     const a = e.def.abilities?.[e.ability];
     if (!a) return;
-    const k = e.state === 'ability' ? Math.min(1, 1 - Math.max(0, e.timer) / a.windup) : 1;
-    drawWarning(ctx, e, a, k, this.time);
+    const k = e.state === 'ability' ? Math.min(1, 1 - Math.max(0, e.timer) / e.stateDur) : 1;
+    ctx.save();
+    const own = drawAiTelegraph(ctx, e, k, this.time);
+    ctx.restore();
+    if (!own) drawWarning(ctx, e, a, k, this.time);
   }
 
   private drawEnemy(ctx: CanvasRenderingContext2D, e: Enemy): void {
@@ -2142,8 +2005,8 @@ export class World {
       const lift = e.def.shape === 'flyer' ? e.radius * 2.6 : e.radius;
       glow(ctx, e.x, gy - lift, e.radius * 2.4 * pulse, e.enraged ? '#ff3030' : e.def.aura, e.enraged ? 0.45 : 0.3);
     }
-    const abilityK = e.state === 'ability' && e.ability >= 0 ? 1 - Math.max(0, e.timer) / e.def.abilities![e.ability].windup : 0;
-    const windupK = e.state === 'windup' ? 1 - Math.max(0, e.timer) / e.def.windup : Math.min(1, abilityK);
+    const abilityK = e.state === 'ability' && e.ability >= 0 ? 1 - Math.max(0, e.timer) / e.stateDur : 0;
+    const windupK = e.state === 'windup' ? 1 - Math.max(0, e.timer) / e.stateDur : Math.min(1, abilityK);
     if (spritesReady() && (hasSprite(e.def.sprite) || (e.def.bossAnim && hasSprite(`boss_${e.def.bossAnim}_idle`)))) {
       drawEnemyArt(ctx, e, this.time, windupK, this.terrain.surfacesAt(e.x).find((v) => v >= e.y - 1) ?? e.y);
     }

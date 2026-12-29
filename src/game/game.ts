@@ -2,11 +2,11 @@ import { ENEMIES, getClass, getEnemy, getItem, getStage, START_STAGE, type Quest
 import { bagItem, keyFor } from '../data/items';
 import { fitForClass, wear } from './wear';
 import { generateJungle, generateTerrain } from './terrain';
-import { REGIONS } from '../data/campaign';
+import { hordeFor, REGIONS } from '../data/campaign';
 import { DIFFICULTIES, EVENT_PHASES, EVENT_TIME, MYTHIC_BOSSES, TICKET_OF, bossId, minionId, rewardRarity, type MythicBoss } from '../data/mythic';
 import { RARITY_NAMES, SET_NAMES, SET_OF, STARTER_WEAPONS, WEAPON_KINDS, setFor, usableBy, weaponKindOf } from '../data/gear';
 import { autoEquip, gearScore, rollChest, type Drop } from './loot';
-import type { SceneryTheme, Slot, StageDef } from '../types';
+import type { SceneryTheme, Slot, StageDef, WaveDef } from '../types';
 import { TRACKS } from '../data/music';
 import { Sfx, vibrate } from '../engine/audio';
 import type { Input } from '../engine/input';
@@ -239,10 +239,14 @@ export class Game implements GameApi {
     const level = Math.round(3 + floor * 1.7);
     const n = Math.min(9, 3 + Math.floor(floor / 3));
     const pick = (k: number) => r.roster[(floor + k) % r.roster.length];
-    const waves = [
+    const waves: WaveDef[] = [
       { triggerX: 320, enemies: [{ enemyId: pick(0), count: Math.ceil(n / 2) }, { enemyId: pick(1), count: Math.floor(n / 2) }] },
       { triggerX: 820, enemies: [{ enemyId: pick(2), count: Math.ceil(n / 2) }, { enemyId: pick(0), count: Math.floor(n / 2) }] },
     ];
+    // horda: na segunda onda, e nas duas a partir do andar 12
+    const tier = Math.min(9, Math.floor(floor / 4));
+    waves[1].reserves = hordeFor(r.roster, tier, floor, 1, 3, floor * 131);
+    if (floor >= 12) waves[0].reserves = hordeFor(r.roster, tier, floor, 1, 3, floor * 131 + 7);
     if (floor % 5 === 0) waves.push({ triggerX: 1100, enemies: [{ enemyId: floor % 10 === 0 ? r.boss : r.elite, count: 1 }] });
     const stage: StageDef = {
       id: 'tower', name: `Torre Infinita · Andar ${floor}`, width, depth: 150, theme: r.theme, seed: 900 + floor,
@@ -326,13 +330,13 @@ export class Game implements GameApi {
     const seed = 300 + MYTHIC_BOSSES.indexOf(boss) * 17 + phase * 5;
     const minion = (k: number) => minionId(boss.key, (phase + k) % 6);
     const nw = last ? 2 : 2 + Math.floor(phase / 3);
-    const waves = [];
+    const waves: WaveDef[] = [];
     for (let k = 0; k < nw; k++) {
       const n = Math.ceil((2 + phase) / 2);
       const enemies = [{ enemyId: minion(k), count: n }, { enemyId: minion(k + 2), count: Math.max(1, n - 1) }];
       if (!last && k === nw - 1 && (phase === 4 || phase === 7)) enemies.push({ enemyId: minionId(boss.key, 6), count: 1 });
       if (last && k === nw - 1) enemies.splice(0, enemies.length, { enemyId: bossId(boss.key), count: 1 }, { enemyId: minion(1), count: 2 });
-      waves.push({ triggerX: 260 + Math.round((k * (width - 560)) / nw), enemies });
+      waves.push({ triggerX: 260 + Math.round((k * (width - 560)) / nw), enemies, reserves: !last && k === 0 ? hordeFor([0, 1, 2].map((j) => minion(k + j)), 3 + diff * 3 + Math.floor(phase / 3), phase, 1, 3, seed) : undefined });
     }
     return {
       id: `ev_${boss.key}_${phase}`, name: `${boss.name} · Fase ${phase}/${EVENT_PHASES} · ${D.name}`, width, depth: 150,
