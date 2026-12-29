@@ -1,5 +1,6 @@
 import { ENEMIES, getClass, getEnemy, getItem, getStage, START_STAGE, type QuestDef } from '../data';
 import { bagItem, keyFor } from '../data/items';
+import { isClothes } from './art/layers';
 import { generateJungle, generateTerrain } from './terrain';
 import { REGIONS } from '../data/campaign';
 import { DIFFICULTIES, EVENT_PHASES, EVENT_TIME, MYTHIC_BOSSES, TICKET_OF, bossId, minionId, rewardRarity, type MythicBoss } from '../data/mythic';
@@ -554,6 +555,7 @@ export class Game implements GameApi {
   unequip(slot: Slot): void {
     if (!this.progress.equipped[slot]) return;
     delete this.progress.equipped[slot];
+    if (slot === 'costume') delete this.progress.costumeOn;
     this.world.refreshStats();
     this.sfx.play('equip');
     saveProgress(this.progress);
@@ -592,6 +594,9 @@ export class Game implements GameApi {
       return;
     }
     this.progress.equipped[item.slot] = itemId;
+    // no Guerreiro aparece o último equipado: o traje ou as peças de roupa
+    if (item.slot === 'costume') this.progress.costumeOn = true;
+    else if (isClothes(item.slot)) this.progress.costumeOn = false;
     this.world.refreshStats();
     this.sfx.play('equip');
     saveProgress(this.progress);

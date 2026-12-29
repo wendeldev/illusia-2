@@ -7,6 +7,7 @@ import { getEnemy, getItem, getStage, STAGES } from '../../src/data';
 import { bagItem } from '../../src/data/items';
 import { TRACKS } from '../../src/data/music';
 import { rollChest, rollEnemyDrops } from '../../src/game/loot';
+import { dollLook } from '../../src/game/art/layers';
 import { loadProgress, newProgress, type Progress } from '../../src/game/progress';
 import { computeStats } from '../../src/game/stats';
 import { World, type Enemy } from '../../src/game/world';
@@ -203,6 +204,21 @@ for (const [stage, id, x, y, cam] of [['s06', 'moss_slime', 2030, 420, 1458], ['
     ok(e.x <= lim + 20, `depois de 40 s continua em ${e.x.toFixed(0)},${e.y.toFixed(0)}, fora da tela (até ${lim})`);
   });
 }
+
+test('peças equipadas aparecem no Guerreiro; entre traje e peças vale o último equipado', () => {
+  const pieces = { armor: 'ar_warrior_armor_4', gloves: 'iron_gauntlets', pants: 'ar_warrior_pants_2', boots: 'leather_boots', cape: 'ar_warrior_cape_3', helmet: 'cloth_hood' };
+  const owned = ['training_sword', 'cs_principe', ...Object.values(pieces)];
+  const g = game({ owned, equipped: { weapon: 'training_sword', costume: 'cs_principe', ...pieces } });
+  const look = () => dollLook(g.progress);
+  const L = look();
+  ok(L.armor && L.arms && L.pants && L.boots && L.cape && L.hood === 'cloth_hood', `faltam peças: ${JSON.stringify(L)}`);
+  ok(!L.costume, 'save antigo com peças e traje deve mostrar as peças');
+  g.equip('cs_principe'); ok(look().costume, 'equipar o traje mostra o traje');
+  ok(saved().costumeOn === true && loadProgress().costumeOn === true, 'a escolha fica salva');
+  g.equip('cloth_hood'); ok(!look().costume, 'equipar uma peça volta a mostrar as peças');
+  for (const s of ['armor', 'gloves', 'pants', 'boots', 'cape', 'helmet'] as const) g.unequip(s);
+  ok(look().costume, 'só com o traje, ele aparece');
+});
 
 test('dados: toda fase tem música e todo item sorteado existe', () => {
   for (const s of STAGES) ok(TRACKS[s.theme], `sem música: ${s.theme}`);

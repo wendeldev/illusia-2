@@ -222,8 +222,12 @@ quando o item foi ganho e equipado (o personagem novo começa só com a espada d
 ## Guerreiro novo e trajes
 
 O Guerreiro usa o corpo de `assets-src/warrior2/` (`tools/warrior2.py`): 56 quadros desenhados — parado, andar,
-correr, pular, ataque, dano e morte (rig `combat_rig` em `tools/rig.py`). Começa sem roupa; as peças antigas do set
-continuam dando bônus mas não aparecem nele (não encaixam no corpo novo). **Trajes** (`cs_*`, espaço "Traje"): 7 roupas
+correr, pular, ataque, dano e morte (rig `combat_rig` em `tools/rig.py`). Começa sem roupa; armadura,
+luvas, calças, botas e capuz/elmo equipados são **pintados no próprio corpo**, quadro a quadro, com as cores da peça
+(`tools/dress.py` separa as regiões e as cores → `src/data/dress.json`; `src/game/art/dress.ts` monta e guarda o quadro
+vestido). A capa é o desenho da peça preso nos ombros. Peça ou corpo novo: rodar `python3 -I tools/dress.py` depois do
+build dos sprites. Com traje **e** peças equipados aparece o último que o jogador equipou (`costumeOn` no save); os bônus
+dos dois valem sempre. **Trajes** (`cs_*`, espaço "Traje"): 7 roupas
 inteiras desenhadas (Camponês, Ovelha, Chifres, Pistoleiro, Guarda da Chama, Príncipe, Dourada das Nuvens). Todo chefe
 solta um traje que o jogador ainda não tem; com todos, os repetidos viram ouro (e podem ser vendidos na bolsa). Com
 traje, a coroa (halo) não aparece; a espada continua na mão.

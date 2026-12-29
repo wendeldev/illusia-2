@@ -1665,7 +1665,7 @@ export class Ui {
       this.icon(ctx, getItem(id).icon ?? '', ix + 17, ry + 33, 27);
     });
     // prévia do personagem com o set (camadas)
-    const preview: Progress = { ...progress, equipped: { ...progress.equipped }, upgrades: {} };
+    const preview: Progress = { ...progress, equipped: { ...progress.equipped }, upgrades: {}, costumeOn: false };
     for (const id of ids) preview.equipped[getItem(id).slot] = id;
     // (à direita dos ícones, sem cobrir nada; sempre o personagem montado com as peças, nunca arte pronta)
     const px = rx + ids.length * 38 + 60, pyy = ry + 112;
