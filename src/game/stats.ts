@@ -1,7 +1,7 @@
 import { getClass, getItem } from '../data';
 import { affinity, BAG_ITEMS } from '../data/items';
 import type { EquipmentDef, Slot } from '../types';
-import { PREFERRED, SET_OF } from '../data/gear';
+import { PREFERRED, SET_OF, usableBy } from '../data/gear';
 import type { Progress } from './progress';
 
 export interface Stats {
@@ -118,6 +118,7 @@ export function computeStats(p: Progress): Stats {
   for (const id of Object.values(p.equipped)) {
     if (!id) continue;
     const e = getItem(id);
+    if (!usableBy(e, cls)) continue; // traje do Guerreiro guardado no espaço enquanto joga com outra classe
     const u = upgradeMul(p, id);
     s.maxHp += (e.hp ?? 0) * u;
     s.maxMp += (e.mp ?? 0) * u;

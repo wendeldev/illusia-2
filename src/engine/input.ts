@@ -46,7 +46,7 @@ export class Input {
       if (action) this.pressed.add(action);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => { this.keys.clear(); this.joystick = null; });
+    window.addEventListener('blur', () => this.releaseAll());
 
     canvas.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -87,6 +87,14 @@ export class Input {
     canvas.addEventListener('pointerup', release);
     canvas.addEventListener('pointercancel', release);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  /** Solta tudo (a janela perdeu o foco: os "soltar" não chegam). */
+  releaseAll(): void {
+    this.keys.clear();
+    this.pressed.clear();
+    this.pointerButtons.clear();
+    this.joystick = null;
   }
 
   update(): void {

@@ -622,12 +622,14 @@ export class Ui {
       text(ctx, ['I', 'II', 'III'][ph], bx + bw + 12, 47, { size: 10, align: 'center', color: cols[ph][0] });
     }
 
-    // botão de menu também clicável com mouse
-    const mb = BUTTONS[BUTTONS.length - 1];
+    // menu e bolsa também clicáveis com mouse
     if (!this.modal) {
-      circle(ctx, mb.x, mb.y, mb.r, 'rgba(0,0,0,0.45)');
-      text(ctx, mb.label, mb.x, mb.y + 1, { size: 14, align: 'center' });
-      this.regions.push({ x: mb.x - mb.r, y: mb.y - mb.r, w: mb.r * 2, h: mb.r * 2, fn: () => this.openMenu() });
+      for (const [action, open] of [['menu', () => this.openMenu()], ['bag', () => this.openBag()]] as const) {
+        const b = BUTTONS.find((q) => q.action === action)!;
+        circle(ctx, b.x, b.y, b.r, 'rgba(0,0,0,0.45)');
+        text(ctx, b.label, b.x, b.y + 1, { size: 14, align: 'center' });
+        this.regions.push({ x: b.x - b.r, y: b.y - b.r, w: b.r * 2, h: b.r * 2, fn: open });
+      }
     }
   }
 

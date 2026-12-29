@@ -15,7 +15,7 @@ import { QuestBook, rewardText } from './quests';
 import { starBits, type StageResult } from './stars';
 import { addStat, isReady, markClaimed, refreshPeriods, scaledReward, type GoalKind } from './goals';
 import type { Goal, StatKey } from '../data/goals';
-import { fitWeapon, loadProgress, saveProgress, type Progress } from './progress';
+import { PRISM_GEMS, fitWeapon, loadProgress, saveProgress, type Progress } from './progress';
 import { PASS } from '../data/pass';
 import { CLASS_WEAPON } from '../data/gear';
 import { rollGear } from './loot';
@@ -37,6 +37,7 @@ export class Game implements GameApi {
   private hooks: WorldHooks = {
     openNpc: (npc) => this.ui.openNpc(npc),
     changeStage: (id) => {
+      if (this.pendingStage) return; // já está trocando (↑ e E no mesmo quadro)
       if (id === '@evnext') { this.nextEventPhase(); return; }
       if (id === '@tower') { this.startTower((this.progress.towerBest ?? 0) + 1); return; }
       const p = this.world.player;
@@ -62,7 +63,11 @@ export class Game implements GameApi {
     },
     questMark: (npcId) => this.quests.mark(npcId),
     stageResult: (r) => this.recordStars(r),
-    pickup: (d) => { this.applyDrop(d, true); },
+    pickup: (d) => {
+      this.applyDrop(d, true);
+      // ouro cai a toda hora e é salvo no próximo abate; o resto não pode se perder se o app fechar
+      if (d.kind !== 'gold') saveProgress(this.progress);
+    },
     stat: (key, n) => this.stat(key, n),
   };
 
@@ -80,6 +85,8 @@ export class Game implements GameApi {
         return { icon: 'it_' + d.icon, label: `${d.amount} gemas` };
       case 'bag': {
         const it = bagItem(d.id);
+        // o Prisma é gema, não item: vale 5 gemas na hora
+        if (d.id === 'gem_rainbow') return this.applyDrop({ kind: 'gems', amount: d.n * PRISM_GEMS, icon: 'gem_rainbow' }, toast);
         const before = p.bag[d.id] ?? 0;
         p.bag[d.id] = before + d.n;
         if (toast && it && it.kind !== 'material' && it.kind !== 'potion') {
@@ -149,7 +156,8 @@ export class Game implements GameApi {
         this.world.refreshStats();
         break;
       case 'ticket':
-        if (id === 't_key') { p.bag[id]--; p.eventPass = true; this.ui.toast('A próxima fase terá um evento de tesouro!'); }
+        if ((id === 't_key' && p.eventPass) || (id === 't_vip' && p.vipPass)) this.ui.toast(`${it.name} já está ativo`);
+        else if (id === 't_key') { p.bag[id]--; p.eventPass = true; this.ui.toast('A próxima fase terá um evento de tesouro!'); }
         else if (id === 't_vip') { p.bag[id]--; p.vipPass = true; this.ui.toast('A próxima arena terá recompensas dobradas!'); }
         else if (id === 'tk_legend' || id === 'tk_myth') this.ui.openEvents();
         else this.ui.toast('Use na Arena dos Chefes (mapa do mundo)');
@@ -417,6 +425,14 @@ export class Game implements GameApi {
   constructor(private input: Input) {
     this.ui = new Ui(this, input);
     this.world = this.makeWorld(START_STAGE);
+    // app em segundo plano ou fechando: salva, solta os controles e para o som
+    document.addEventListener('visibilitychange', () => {
+      this.sfx.setBackground(document.hidden);
+      if (!document.hidden) return;
+      this.input.releaseAll();
+      saveProgress(this.progress);
+    });
+    window.addEventListener('pagehide', () => saveProgress(this.progress));
     refreshPeriods(this.progress);
     addStat(this.progress, 'level_max', this.progress.level);
     addStat(this.progress, 'costumes', this.progress.owned.filter((id) => id.startsWith('cs_')).length);

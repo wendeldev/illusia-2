@@ -22,7 +22,7 @@ import { bar, text } from './draw';
 import type { Progress } from './progress';
 import { DAMAGE_LIMIT, type StageResult } from './stars';
 import { calcDamage, computeStats, enemyScale, expToNext, levelPower, type Stats } from './stats';
-import { BASE_GROUND, JUMP_SPEED, moveBody, Terrain, WORLD_H, type PhysBody } from './terrain';
+import { BASE_GROUND, GRAVITY, JUMP_SPEED, moveBody, Terrain, WORLD_H, type PhysBody } from './terrain';
 
 const PLAYER_SPEED = 140;
 /** Tempo atordoado ao levar dano (a animação de dano acompanha). */
@@ -335,6 +335,8 @@ export class World {
   private particles: Particle[] = [];
   /** congela o mundo por instantes no impacto (sensação de peso) */
   private hitStop = 0;
+  /** botão de interagir apertado durante o congelamento */
+  private interactQueued = false;
   /** entrada do chefe (cinema) */
   bossIntro: { name: string; sub: string; t: number; color: string } | null = null;
   /** fase da vida do chefe (1, 2, 3) para avisar a troca */
@@ -408,12 +410,14 @@ export class World {
     const p = this.player;
     p.maxHp = this.stats.maxHp;
     p.maxMp = this.stats.maxMp;
+    if (p.dead) return; // derrotado: a vida só volta na vila
     if (fullHeal) {
       p.hp = p.maxHp;
       p.mp = p.maxMp;
     } else {
-      p.hp = Math.max(1, Math.min(p.maxHp, p.hp + Math.max(0, p.maxHp - old.maxHp)));
-      p.mp = Math.min(p.maxMp, p.mp + Math.max(0, p.maxMp - old.maxMp));
+      // mantém a proporção: somar a diferença curava de graça ao tirar e pôr a mesma peça
+      p.hp = Math.max(1, Math.min(p.maxHp, (p.hp / old.maxHp) * p.maxHp));
+      p.mp = Math.min(p.maxMp, (p.mp / old.maxMp) * p.maxMp);
     }
   }
 
@@ -562,6 +566,12 @@ export class World {
     this.soundsThisFrame.clear();
     this.shakeT = Math.max(0, this.shakeT - dt);
     this.hurtFlash = Math.max(0, this.hurtFlash - dt);
+    // menu aberto: o jogo fica pausado (só o relógio dos desenhos e as partículas seguem)
+    if (!active && !this.player.dead) {
+      this.time += dt;
+      this.updateVisuals(dt);
+      return;
+    }
     // entrada do chefe: o mundo anda em câmera lenta por um instante
     if (this.bossIntro) {
       this.bossIntro.t += dt;
@@ -570,7 +580,12 @@ export class World {
     }
     if (this.hitStop > 0) {
       this.hitStop -= dt;
-      if (active && !this.player.dead) this.readCommands(input);
+      if (active && !this.player.dead) {
+        this.readCommands(input);
+        // pulo e interação apertados no congelamento do golpe valem assim que ele acaba
+        if (input.consume('jump')) this.player.jumpBuffer = 0.14;
+        if (input.consume('interact')) this.interactQueued = true;
+      }
       return;
     }
     this.time += dt;
@@ -619,9 +634,18 @@ export class World {
     this.updateEnemyShots(dt);
     this.updateSpells(dt);
 
-    for (const t of this.texts) { t.life -= dt; t.y -= 28 * dt; }
     this.comboT = Math.max(0, this.comboT - dt);
     this.comboPop = Math.max(0, this.comboPop - dt * 5);
+    this.updateVisuals(dt);
+
+    this.updateWaves();
+    if (!this.waveActive) this.camX += (this.cameraTarget() - this.camX) * Math.min(1, dt * 8);
+    this.camY += (this.cameraTargetY() - this.camY) * Math.min(1, dt * 5);
+  }
+
+  /** Números, partículas e ondas de choque (continuam com o menu aberto). */
+  private updateVisuals(dt: number): void {
+    for (const t of this.texts) { t.life -= dt; t.y -= 28 * dt; }
     this.texts = this.texts.filter((t) => t.life > 0);
     for (const pt of this.particles) {
       pt.life -= dt;
@@ -636,10 +660,6 @@ export class World {
     this.particles = this.particles.filter((pt) => pt.life > 0);
     for (const fx of this.effects) fx.life -= dt;
     this.effects = this.effects.filter((fx) => fx.life > 0);
-
-    this.updateWaves();
-    if (!this.waveActive) this.camX += (this.cameraTarget() - this.camX) * Math.min(1, dt * 8);
-    this.camY += (this.cameraTargetY() - this.camY) * Math.min(1, dt * 5);
   }
 
   private cameraTarget(): number {
@@ -738,7 +758,7 @@ export class World {
       }
       else this.useSkill(cmd.skill);
     }
-    if (input.consume('interact')) this.interact();
+    if (input.consume('interact') || this.interactQueued) { this.interactQueued = false; this.interact(); }
   }
 
   /** Escada perto dos pés do jogador (ou null). */
@@ -1346,9 +1366,12 @@ export class World {
       e.y = Math.max(60, Math.min(this.terrain.groundAt(e.x) - 10, e.y + e.vy * dt));
       return;
     }
-    const blocked = moveBody(e, (walk + e.vx) * dt, dt, this.terrain, 0, this.stage.width);
+    const dx = (walk + e.vx) * dt;
+    const blocked = moveBody(e, dx, dt, this.terrain, 0, this.stage.width);
     if (blocked && e.onGround && walk !== 0 && e.jumpCd <= 0) {
-      e.vy = -JUMP_SPEED * 0.85;
+      // pula o bastante para subir a parede: os blocos de pedra (90 a 102 px) são mais altos que o pulo comum (87 px)
+      const wall = e.y - this.terrain.groundAt(e.x + dx);
+      e.vy = -Math.max(JUMP_SPEED * 0.85, Math.sqrt(2 * GRAVITY * (wall + 14)));
       e.onGround = false;
       e.jumpCd = 0.8;
     }
@@ -1408,8 +1431,10 @@ export class World {
     } else {
       let walk = Math.abs(dx) > reach ? Math.sign(dx) * speed : 0;
       const plat = this.terrain.platformAt(e.x, e.y);
-      // não cai da plataforma à toa (só se o jogador estiver mais embaixo)
-      if (plat && walk !== 0 && dy <= 20) {
+      // não cai da plataforma à toa (só se o jogador estiver mais embaixo). Fora da tela durante a onda ele desce:
+      // o jogador não pode ir até lá e a onda nunca terminaria
+      const outside = this.waveActive && (e.x < this.camX || e.x > this.camX + VIEW_W);
+      if (plat && walk !== 0 && dy <= 20 && !outside) {
         const nx = e.x + Math.sign(walk) * e.radius;
         if (nx < plat.x0 || nx > plat.x1) walk = 0;
       }
@@ -1518,7 +1543,8 @@ export class World {
         const def = getEnemy(a.enemyId);
         for (let i = 0; i < a.count; i++) {
           const side = i % 2 === 0 ? 1 : -1;
-          const m = this.spawnEnemy(def, e.x + side * (50 + Math.random() * 30), e.y - 30, -side, true);
+          const mx = Math.max(0, Math.min(this.stage.width, e.x + side * (50 + Math.random() * 30)));
+          const m = this.spawnEnemy(def, mx, Math.min(e.y - 30, this.terrain.groundAt(mx)), -side, true);
           this.burst(m.x, m.y, 10, 14, '#c49bff', 140, 2.5);
           const zfx = bossFx(e.def, 'summon');
           if (zfx) this.bossEffect(zfx, m.x, m.y + 30, 0.7, -side, 0.6);
@@ -1631,10 +1657,17 @@ export class World {
         const min = (a.radius + b.radius) * 0.7;
         if (Math.abs(dx) < min) {
           const push = (min - Math.abs(dx)) / 2 * (Math.sign(dx) || 1);
-          a.x -= push; b.x += push;
+          this.nudge(a, -push);
+          this.nudge(b, push);
         }
       }
     }
+  }
+
+  /** Empurra o inimigo para o lado sem enfiá-lo numa parede nem para fora do mapa. */
+  private nudge(e: Enemy, dx: number): void {
+    const x = Math.max(0, Math.min(this.stage.width, e.x + dx));
+    if (e.def.shape === 'flyer' || this.terrain.groundAt(x) >= e.y - 6) e.x = x;
   }
 
   private updateProjectiles(dt: number): void {
