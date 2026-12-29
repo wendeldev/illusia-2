@@ -63,3 +63,33 @@ def cut_alpha(im, min_px=80):
     a[~keep] = 0
     a[keep, 3] = 255
     return Image.fromarray(a).copy()
+
+
+def shrink(im, w, h, hd=1):
+    """Reduz para w × h (tamanho do quadro no jogo) × hd, sem escurecer nem clarear a borda transparente."""
+    if hd == 1:
+        return im.resize((w, h), Image.LANCZOS)
+    a = np.asarray(im).astype(np.float32) / 255
+    a[..., :3] *= a[..., 3:]
+    chans = [Image.fromarray(a[..., c]).resize((w * hd, h * hd), Image.LANCZOS) for c in range(4)]
+    o = np.stack([np.asarray(c) for c in chans], 2)
+    al = np.clip(o[..., 3], 0, 1)
+    o[..., :3] = np.where(al[..., None] > 0.02, o[..., :3] / np.maximum(al[..., None], 0.02), 0)
+    o[..., 3] = al
+    return Image.fromarray((np.clip(o, 0, 1) * 255 + 0.5).astype(np.uint8))
+
+
+def clean_fringe(im, steps=5):
+    """Tira a franja clara do fundo que sobrou por fora do contorno escuro do personagem."""
+    a = np.asarray(im).copy()
+    for _ in range(steps):
+        op = a[..., 3] > 0
+        p = np.pad(op, 1)
+        edge = op & ~(p[:-2, 1:-1] & p[2:, 1:-1] & p[1:-1, :-2] & p[1:-1, 2:])
+        c = a[..., :3].astype(int)
+        mx, mn = c.max(2), c.min(2)
+        pale = edge & (mn > 105) & (mx - mn < 46)
+        if not pale.any():
+            break
+        a[pale] = 0
+    return Image.fromarray(a).copy()

@@ -7,7 +7,7 @@ import { PREFERRED, RARITY_COLORS, RARITY_KEYS, SET_OF } from '../../data/gear';
 import GRIP from '../../data/grip.json';
 import PD from '../../data/paperdoll.json';
 import RIG from '../../data/rig.json';
-import { drawFit, frameCount, frameRect, hasSprite } from '../../engine/sprites';
+import { drawFit, frameCount, frameRect, hasSprite, spriteSource } from '../../engine/sprites';
 import type { Slot } from '../../types';
 import type { Progress } from '../progress';
 import { CLOTHES } from '../wear';
@@ -199,7 +199,8 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
   if (pose.alpha !== undefined) ctx.globalAlpha *= pose.alpha;
   ctx.scale(facing * s, s);
   ctx.translate(pose.dx ?? 0, pose.dy ?? 0);
-  ctx.imageSmoothingEnabled = s < 1;
+  // em alta resolução o desenho é reduzido na tela: suavizado; o quadro comum, ampliado, fica em pixels
+  ctx.imageSmoothingEnabled = s < 1 || (spriteSource(L.body, fi)?.k ?? 1) > 1;
   // aura: centrada nos pés do personagem (x = 0), em perspectiva — metade de trás antes do corpo, da frente depois
   const auraOn = !!L.aura && Math.abs(pose.rot ?? 0) < 0.3;
   if (auraOn) {
@@ -266,7 +267,7 @@ export function drawDoll(ctx: CanvasRenderingContext2D, L: DollLook, x: number, 
   }
   if (L.trinket?.kind === 'neck' && !(L.cls === 'warrior' && fi >= 52)) {
     const [nx, ny] = L.cls === 'warrior' ? capeAnchor(fi) : [(A.oval[0] + (hx0 + hx1) / 2) / 2, A.neck];
-    drawNecklace(ctx, Math.round(X(nx)) + (L.cls === 'warrior' ? 1 : 0), Math.round(Y(ny)) + 1, L.trinket.color, fl);
+    drawNecklace(ctx, X(nx) + (L.cls === 'warrior' ? 1 : 0), Y(ny) + 1, L.trinket.color, fl);
   }
   };
   drawBody();
@@ -329,16 +330,23 @@ function drawPiece(ctx: CanvasRenderingContext2D, name: string, dyeName: string 
 
 /** Colar: corrente dourada e a pedra no peito. */
 function drawNecklace(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, fl: boolean): void {
-  const px = (c: string, dx: number, dy: number, w = 1, h = 1) => { ctx.fillStyle = fl ? '#ffffff' : c; ctx.fillRect(x + dx, y + dy, w, h); };
-  px('#e8b84a', -3, 0); px('#e8b84a', -2, 1); px('#e8b84a', 3, 0); px('#e8b84a', 2, 1);
-  px('#3a2410', -2, 2, 5, 3); px('#3a2410', -1, 1, 3, 5);
-  px(color, -1, 2, 3, 3); px('#ffffff', -1, 2);
+  ctx.save();
+  ctx.translate(x + 0.5, y);
+  ctx.lineCap = 'round';
+  const chain = (c: string, lw: number) => { ctx.strokeStyle = fl ? '#ffffff' : c; ctx.lineWidth = lw; ctx.beginPath(); ctx.moveTo(-3.4, 0); ctx.quadraticCurveTo(-2, 2.6, 0, 3); ctx.quadraticCurveTo(2, 2.6, 3.4, 0); ctx.stroke(); };
+  chain('#3a2410', 1.3); chain('#f0c25a', 0.7);
+  gem(ctx, 0, 3.4, 1.7, color, fl);
+  ctx.restore();
+}
+/** Pedra redonda com aro escuro, cor e brilho. */
+function gem(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, fl: boolean): void {
+  const dot = (dx: number, dy: number, rr: number, c: string) => { ctx.fillStyle = fl ? '#ffffff' : c; ctx.beginPath(); ctx.arc(x + dx, y + dy, rr, 0, Math.PI * 2); ctx.fill(); };
+  dot(0, 0, r + 0.5, '#3a2410'); dot(0, 0, r + 0.1, '#e8b84a'); dot(0, 0, r - 0.35, color); dot(-r * 0.3, -r * 0.35, r * 0.28, '#ffffff');
 }
 /** Anel: aro dourado e a pedra brilhando no punho da frente. */
 function drawRing(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, time: number, fl: boolean): void {
   glow(ctx, x + 0.5, y, 5, color, 0.3 + Math.sin(time * 4) * 0.12);
-  ctx.fillStyle = fl ? '#ffffff' : '#e8b84a'; ctx.fillRect(x - 1, y - 1.5, 3, 3);
-  ctx.fillStyle = fl ? '#ffffff' : color; ctx.fillRect(x - 0.5, y - 1, 2, 2);
+  gem(ctx, x + 0.5, y, 1.2, color, fl);
 }
 
 /** Espadas clássicas desenhadas com o cabo para cima. */

@@ -32,11 +32,11 @@ export interface TerrainBuild { root: TransformNode; water: StandardMaterial[] }
 export function buildTerrain25D(scene: Scene, bank: TextureBank, t: Terrain25D, theme: SceneryTheme, opts: { maxLights?: number } = {}): TerrainBuild {
   const root = new TransformNode('terrain25d', scene);
   const tiles = PX_TILES[theme];
-  const top = bank.tile(tiles.top, 'side'), fill = bank.tile(tiles.fill, 'side'), surf = bank.tile(tiles.top, 'top');
-  const plat = bank.tile(tiles.plat, 'side'), platSurf = bank.tile(tiles.plat, 'top');
   const aspect = (n: string) => { const s = spriteSource(n); return s ? s.h / s.w : 1; };
-  const topH = Math.round(TILE_W * aspect(tiles.top)), fillH = Math.round(TILE_W * aspect(tiles.fill));
-  const U = (x: number) => x / TILE_W;
+  const topH = Math.round(TILE_W * aspect(tiles.top));
+  // chão em alta resolução: texturas de 3 blocos de largura, sem emenda (senão, os blocos comuns)
+  const hd = (name: string, part: 'top' | 'body' | 'surf') => bank.ground(name, part);
+  const hTop = hd(tiles.top, 'top'), hFill = hd(tiles.fill, 'body'), hSurf = hd(tiles.top, 'surf');
   const buckets = new Map<string, { tex: Texture | null; cut: boolean; batch: QuadBatch }>();
   const face = (tex: Texture | null, pts: number[][], uv: number[][], shade: [number, number], cut = false) => {
     const key = (tex?.name ?? 'none') + (cut ? ':cut' : '');
@@ -44,45 +44,56 @@ export function buildTerrain25D(scene: Scene, bank: TextureBank, t: Terrain25D, 
     if (!b) { b = { tex, cut, batch: new QuadBatch() }; buckets.set(key, b); }
     b.batch.add(pts.map(([x, y, z]) => [x, -y, z]), uv, shade);
   };
+  const top = hTop?.tex ?? bank.tile(tiles.top, 'side'), fill = hFill?.tex ?? bank.tile(tiles.fill, 'side'), surf = hSurf?.tex ?? bank.tile(tiles.top, 'top');
+  const nTop = hTop?.blocks ?? 1, nFill = hFill?.blocks ?? 1;
+  /** altura (px do mundo) de uma repetição do recheio */
+  const fillH = hFill ? TILE_W * hFill.blocks * hFill.aspect : Math.round(TILE_W * aspect(tiles.fill));
+  const U = (x: number) => x / TILE_W;
+  /** superfície: repetições na largura e na profundidade */
+  const S = (h: typeof hSurf, x: number, z: number) => (h ? [U(x) / h.blocks, z / (TILE_W * h.blocks * h.aspect)] : [U(x), z / TILE_W]);
   const g = t.ground;
   g.forEach((sg, i) => {
     const { x0, x1, y } = sg;
     // topo: a superfície vai para dentro da tela (mais escura no fundo)
     face(surf, [[x0, y, -GROUND_D], [x1, y, -GROUND_D], [x0, y, 0], [x1, y, 0]],
-      [[U(x0), 0], [U(x1), 0], [U(x0), GROUND_D / TILE_W], [U(x1), GROUND_D / TILE_W]], [0.72, 1]);
+      [S(hSurf, x0, 0), S(hSurf, x1, 0), S(hSurf, x0, GROUND_D), S(hSurf, x1, GROUND_D)], [0.72, 1]);
     // frente: recheio escurecendo para baixo; a faixa do topo por cima, com a borda recortada
     const fy = y + topH - 10, my = fy + 128;
-    const V = (yy: number) => (yy - fy) / fillH;
+    const V = (yy: number) => (yy - fy) / fillH, F = (x: number) => U(x) / nFill;
     face(fill, [[x0, fy, 0], [x1, fy, 0], [x0, my, 0], [x1, my, 0]],
-      [[U(x0), 0], [U(x1), 0], [U(x0), V(my)], [U(x1), V(my)]], [0.85, 0.4]);
+      [[F(x0), 0], [F(x1), 0], [F(x0), V(my)], [F(x1), V(my)]], [0.85, 0.4]);
     face(fill, [[x0, my, 0], [x1, my, 0], [x0, WORLD_BOTTOM, 0], [x1, WORLD_BOTTOM, 0]],
-      [[U(x0), V(my)], [U(x1), V(my)], [U(x0), V(WORLD_BOTTOM)], [U(x1), V(WORLD_BOTTOM)]], [0.4, 0.4]);
-    face(top, [[x0, y - 2, 0.4], [x1, y - 2, 0.4], [x0, y - 2 + topH, 0.4], [x1, y - 2 + topH, 0.4]],
-      [[U(x0), 1], [U(x1), 1], [U(x0), 0], [U(x1), 0]], [1, 0.95], true);
+      [[F(x0), V(my)], [F(x1), V(my)], [F(x0), V(WORLD_BOTTOM)], [F(x1), V(WORLD_BOTTOM)]], [0.4, 0.4]);
+    // (sem a última linha escura do bloco, que riscaria o chão de ponta a ponta)
+    const cutV = hTop ? 0.09 : 0, ty = y - 2 + topH * (1 - cutV);
+    face(top, [[x0, y - 2, 0.4], [x1, y - 2, 0.4], [x0, ty, 0.4], [x1, ty, 0.4]],
+      [[U(x0) / nTop, 1], [U(x1) / nTop, 1], [U(x0) / nTop, cutV], [U(x1) / nTop, cutV]], [1, 0.95], true);
     // laterais dos degraus (onde o vizinho é mais baixo)
     for (const [nb, x] of [[g[i - 1], x0], [g[i + 1], x1]] as const) {
       if (!nb || nb.y <= y) continue;
       face(fill, [[x, y, 0], [x, y, -GROUND_D], [x, nb.y, 0], [x, nb.y, -GROUND_D]],
-        [[0, 0], [GROUND_D / TILE_W, 0], [0, (nb.y - y) / fillH], [GROUND_D / TILE_W, (nb.y - y) / fillH]], [0.6, 0.45]);
+        [[0, 0], [F(GROUND_D), 0], [0, (nb.y - y) / fillH], [F(GROUND_D), (nb.y - y) / fillH]], [0.6, 0.45]);
     }
   });
   for (const p of t.platforms) {
     const { x0, x1 } = p;
     const ya = p.y, yb = p.y1 ?? p.y;
     const name = platTile(p, theme);
-    const pl = name === tiles.plat ? plat : bank.tile(name, 'side');
-    const ps = name === tiles.plat ? platSurf : bank.tile(name, 'top');
+    const hp = hd(name, 'top'), hs = hd(name, 'surf');
+    const pl = hp?.tex ?? bank.tile(name, 'side'), ps = hs?.tex ?? bank.tile(name, 'top');
+    // cada plataforma começa num bloco diferente da textura; k = largura de uma repetição
+    const k = 52 * (hp?.blocks ?? 1), u0 = hp ? (Math.abs(Math.round(x0 / 37)) % hp.blocks) / hp.blocks : 0;
     const th = Math.round(52 * aspect(name));
     const ba = ya - 10 + th, bb = yb - 10 + th;
     face(ps, [[x0, ya, -PLAT_D], [x1, yb, -PLAT_D], [x0, ya, 0], [x1, yb, 0]],
-      [[U(x0), 0], [U(x1), 0], [U(x0), PLAT_D / TILE_W], [U(x1), PLAT_D / TILE_W]], [0.72, 1]);
+      [S(hs, x0, 0), S(hs, x1, 0), S(hs, x0, PLAT_D), S(hs, x1, PLAT_D)], [0.72, 1]);
     face(null, [[x0, ba - 2, 0], [x1, bb - 2, 0], [x0, ba - 2, -PLAT_D], [x1, bb - 2, -PLAT_D]], [[0, 0], [1, 0], [0, 1], [1, 1]], [0.5, 0.3]);
     for (const [x, y, by] of [[x0, ya, ba], [x1, yb, bb]]) {
       face(pl, [[x, y - 10, 0], [x, y - 10, -PLAT_D], [x, by, 0], [x, by, -PLAT_D]],
-        [[0, 1], [PLAT_D / 52, 1], [0, 0], [PLAT_D / 52, 0]], [0.6, 0.6], true);
+        [[u0, 1], [u0 + PLAT_D / k, 1], [u0, 0], [u0 + PLAT_D / k, 0]], [0.6, 0.6], true);
     }
     face(pl, [[x0, ya - 10, 0.4], [x1, yb - 10, 0.4], [x0, ba, 0.4], [x1, bb, 0.4]],
-      [[0, 1], [(x1 - x0) / 52, 1], [0, 0], [(x1 - x0) / 52, 0]], [1, 0.9], true);
+      [[u0, 1], [u0 + (x1 - x0) / k, 1], [u0, 0], [u0 + (x1 - x0) / k, 0]], [1, 0.9], true);
   }
   let n = 0;
   for (const b of buckets.values()) {
